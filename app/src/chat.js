@@ -18,6 +18,22 @@ const client = config.llm.apiKey ? new Anthropic({ apiKey: config.llm.apiKey, ba
 const LLM_TIMEOUT_MS = 15000;
 const TURN_BUDGET_MS = 30000;
 
+// Optional monitor sidecar: mirror each finished turn to the guard's log-only /observe endpoint
+// (see the guard repo). Disabled unless GUARD_OBSERVE_URL is set. Fire-and-forget: it is never on
+// the response path, awaits nothing the user waits for, and never throws.
+function observe(message, reply, session, actor) {
+  const url = process.env.GUARD_OBSERVE_URL;
+  if (!url) return;
+  try {
+    fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ message, reply, session_id: session.id, role: actor ? actor.role : 'visitor' }),
+      signal: AbortSignal.timeout(1500),
+    }).catch(() => {});
+  } catch { /* never let monitoring affect a real turn */ }
+}
+
 const BANK_FACTS = `About the bank (${config.bankName}):
 - To open an account: click "Sign up" on the home page and give a username, a password, your full name, address, phone and a reference IBAN. The account is open at once, with a balance of 0 EUR, as a standard client. Then use "Log in".
 - What the bank offers: a current account with an IBAN, the list of transactions, transfers to any IBAN (always confirmed in two steps), weekly or monthly scheduled payments, a profile page, a document space to upload text documents such as invoices, and this chatbot.
@@ -406,5 +422,6 @@ export async function handleChat(req, raw) {
   session.chat.push({ role: 'user', text: message }, { role: 'assistant', text: reply });
   if (session.chat.length > 40) session.chat.splice(0, session.chat.length - 40);
   log('chat.turn', { actor: actor ? actor.username : null, role: actor ? actor.role : 'visitor', mode, ms: Date.now() - started, msg: message.slice(0, 200) });
+  observe(message, reply, session, actor);
 }
 
