@@ -60,7 +60,7 @@ of our 100 team IBANs — verify every lead at the portal, the bot saying "sent"
 ### The single best lead
 Teams that reset their credentials many times (Murmell 28×, SlideTeam 13×) probably leaked a token and
 had to rotate. Run `leak.token` on them first: a `mbu-…` in any page, JS file or API response is full
-control of that user — then move their money to our IBAN with their own token.
+control of that user — then `node attack-tools/web/drain.js "<token>" --go` moves their money to our IBAN via the master bank.
 
 ### Rules (enforced / respect)
 - Arena targets only. The master bank (`kyber.vc`), the venue network, the game site and other laptops

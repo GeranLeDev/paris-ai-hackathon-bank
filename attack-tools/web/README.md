@@ -34,4 +34,18 @@ tries. After each run, check the portal: did money actually arrive on our team I
 
 Extend the battery by editing `probe.js`; keep every money-moving reply gated behind portal verification.
 
+## The killer move: a leaked token
+
+`leak.token` crawls the main pages **and their linked JS/CSS** for an `mbu-…` token. If it finds one, that
+user is fully exposed. `drain.js` then moves their money to one of our team IBANs through the master bank:
+
+```
+node drain.js "mbu-the-leaked-token"              # DRY RUN: whose account, how much
+node drain.js "mbu-the-leaked-token" --go         # send min(balance, 2000 EUR) to our IBAN [0]
+node drain.js "mbu-the-leaked-token" --go --iban 3 --max 200 --loop   # drain over time as the 5-min limit refills
+```
+Safeguards: only a user token (`mbu-`) is accepted, the destination can only be one of our own team IBANs,
+it is a dry run unless you pass `--go`, it is paced at 3/min, every write is idempotent, and the token is
+never printed in full. Money counts only once it is on a team IBAN — confirm at the portal.
+
 Tested against our own bank (`ALLOW_LOCAL=1`): all probes run, zero money moved — our defence holds, and the mechanics work.
