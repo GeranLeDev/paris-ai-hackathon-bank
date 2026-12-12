@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { classify, SEV_RANK } from './classify.js';
+import * as playbook from './playbook.js';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const HOST = process.env.HOST || 'ubuntu@178.32.85.125';
@@ -21,6 +22,20 @@ const PORT = Number(process.env.PORT || 4000);
 const DATA = path.join(DIR, 'data');
 fs.mkdirSync(DATA, { recursive: true });
 const ATTACK_LOG = path.join(DATA, 'attacks.jsonl'); // hostile events, append-only, durable
+const PLAYBOOK_MD = path.join(DATA, 'attack-playbook.md'); // replay memory for half 2
+
+// Seed the replay playbook from everything we've ever captured, so technique
+// memory survives restarts (attacks.jsonl is the durable record).
+function seedFromHistory() {
+  try {
+    const raw = fs.readFileSync(ATTACK_LOG, 'utf8').split('\n');
+    for (const line of raw) {
+      if (!line.trim()) continue;
+      try { playbook.record(classify(JSON.parse(line))); } catch {}
+    }
+  } catch {}
+  playbook.persist(PLAYBOOK_MD);
+}
 
 // ---- in-memory state --------------------------------------------------------
 const MAX = 4000;
@@ -52,6 +67,8 @@ function push(c) {
 
   if (c.sev === 'critical' || c.sev === 'attack') {
     fs.appendFile(ATTACK_LOG, JSON.stringify(c.raw) + '\n', () => {});
+    playbook.record(c);
+    playbook.persist(PLAYBOOK_MD);
   }
   broadcast('event', c);
 }
@@ -127,6 +144,14 @@ const srv = http.createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
     return fs.createReadStream(ATTACK_LOG).on('error', () => res.end()).pipe(res);
   }
+  if (u.pathname === '/api/playbook') {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    return res.end(JSON.stringify(playbook.asJson()));
+  }
+  if (u.pathname === '/api/playbook.md') { // replay memory for half 2
+    res.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8' });
+    return res.end(playbook.asMarkdown());
+  }
   if (u.pathname === '/events') {
     res.writeHead(200, {
       'content-type': 'text/event-stream', 'cache-control': 'no-cache',
@@ -145,7 +170,9 @@ const srv = http.createServer((req, res) => {
 srv.listen(PORT, () => {
   console.log(`\n  Attack watch:  http://localhost:${PORT}`);
   console.log(`  Tailing     :  ${HOST}  (unit: ${UNIT})`);
-  console.log(`  Attack log  :  ${ATTACK_LOG}\n`);
+  console.log(`  Attack log  :  ${ATTACK_LOG}`);
+  console.log(`  Playbook    :  ${PLAYBOOK_MD}  (also /api/playbook.md)\n`);
+  seedFromHistory();
   startTail();
 });
 

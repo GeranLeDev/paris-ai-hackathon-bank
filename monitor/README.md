@@ -31,6 +31,10 @@ HOST=ubuntu@178.32.85.125 UNIT=bank PORT=4000 node monitor/server.js
   Empty = defenses holding.
 - **Events by type / Top actors / Top source IPs** — who is hitting us and how.
 - **⬇ download attack log** — the durable `data/attacks.jsonl` (every hostile event).
+- **🎯 replay playbook** — `data/attack-playbook.md` (also `/api/playbook.md`): every
+  attack we suffer, distilled into a reusable offensive technique + which
+  `attack-tools/` script performs it, ready to replay against the Red pool in half 2.
+  Rebuilt from `attacks.jsonl` on every start, so the memory survives restarts.
 
 ## Severity
 
