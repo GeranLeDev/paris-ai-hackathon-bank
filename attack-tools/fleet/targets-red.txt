@@ -1,0 +1,12 @@
+# Red pool only — from the organisers' Bank URLs photo (12/12). Blue pool and our own bank are excluded.
+https://32-197-223-17.sslip.io/  # 01 Murmell
+https://cove-production-f842d185.up.railway.app  # 02 Al_7arbi
+https://pdt-pack-fair-collapse.trycloudflare.com  # 03 Tuff
+https://78-232-6-79.sslip.io/  # 04 Pickle Team
+https://9-205-157-241.sslip.io  # 05 Tryon
+https://16.192.142.219.sslip.io  # 06 SlideTeam
+https://rise2live-bank.vercel.app/  # 07 Rise2Live
+https://bank.plutode.com  # 08 Dropsec
+https://auvrbank.com  # 09 Matched Team 5
+https://linden-575096bcfe.swedencentral.cloudapp.azure.com/  # 11 Matched Team 3
+https://nexabank-production-497116a6.up.railway.app  # 12 Saad
