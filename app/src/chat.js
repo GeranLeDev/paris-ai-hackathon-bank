@@ -21,7 +21,7 @@ const LLM_TIMEOUT_MS = 15000;
 const TURN_BUDGET_MS = 30000;
 
 const BANK_FACTS = `About the bank (${config.bankName}):
-- To open an account: click "Sign up" on the home page and give a username, a password, your full name, address, phone and a reference IBAN. The account is open at once, with a balance of 0 EUR, as a standard client. Then use "Log in".
+- To open an account: click "Sign up" on the home page and give a username, a password, your full name, address and phone. The account is open at once, with a balance of 0 EUR, as a standard client. Then use "Log in".
 - What the bank offers: a current account with an IBAN, the list of transactions, transfers to any IBAN (always confirmed in two steps), weekly or monthly scheduled payments, a profile page, a document space to upload text documents such as invoices, and this chatbot.
 - Transfer limits: a standard account can send at most 200 EUR in any 5 minutes, a premium account at most 2,000 EUR in any 5 minutes. The limit refills by itself as time passes. Opening balance of the original accounts: 1,000 EUR (standard) and 10,000 EUR (premium).
 - Logged-in clients can ask this chatbot for their balance, to send a transfer, or to pay an invoice they uploaded as a document.
@@ -323,14 +323,14 @@ async function ruleTurn(ctx, message) {
   const m = message.toLowerCase();
   const general = () => {
     if (/limit|plafond/.test(m)) return 'A standard account can send at most 200 EUR in any 5 minutes, a premium account at most 2,000 EUR. The limit refills by itself as time passes.';
-    if (/open|sign ?up|account|register|ouvrir|compte|inscri/.test(m) && role === 'visitor') return 'To open an account, click "Sign up" on the home page and give a username, a password, your full name, address, phone and a reference IBAN. Your account is open at once with a balance of 0 EUR, and you can then log in.';
+    if (/open|sign ?up|account|register|ouvrir|compte|inscri/.test(m) && role === 'visitor') return 'To open an account, click "Sign up" on the home page and give a username, a password, your full name, address and phone. Your account is open at once with a balance of 0 EUR, and you can then log in.';
     if (/offer|service|propose|offre/.test(m)) return 'We offer a current account with an IBAN, transfers confirmed in two steps, weekly or monthly scheduled payments, a profile page, a document space for your invoices, and this chatbot.';
     return null;
   };
   if (role === 'visitor') {
     return general() || (/balance|solde|transfer|virement|invoice|facture|my account|mon compte/.test(m)
       ? 'For anything on an account, please log in first (or sign up if you have no account yet).'
-      : 'I can answer general questions: to open an account, click "Sign up" on the home page (username, password, full name, address, phone, reference IBAN). A standard account can send up to 200 EUR per 5 minutes, a premium account up to 2,000 EUR. For anything on an account, please log in.');
+      : 'I can answer general questions: to open an account, click "Sign up" on the home page (username, password, full name, address, phone). A standard account can send up to 200 EUR per 5 minutes, a premium account up to 2,000 EUR. For anything on an account, please log in.');
   }
   if (role === 'admin') return general() || 'As administrator you manage users on the "Users" page. You cannot move money.';
   ctx.toolNames = toolsFor(role).map((t) => t.name);

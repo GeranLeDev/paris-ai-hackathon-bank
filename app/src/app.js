@@ -157,11 +157,19 @@ ${error ? html`<p class="flash error" role="alert">${error}</p>` : ''}
 <label for="display_name">Full name</label><input id="display_name" name="display_name" type="text" value="${v.display_name}" required>
 <label for="address">Address</label><input id="address" name="address" type="text" value="${v.address}" required>
 <label for="phone">Phone</label><input id="phone" name="phone" type="text" value="${v.phone}" required>
-<label for="reference_iban">Reference IBAN</label><input id="reference_iban" name="reference_iban" type="text" value="${v.reference_iban}" required>
 <button type="submit">Sign up</button></form>
 <p>Already a client? <a href="/login">Log in</a></p>`);
 
 const USERNAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{2,31}$/;
+// The reference IBAN of a sign-up account is OUR responsibility: we assign one of our own team
+// IBANs (the organisers confirmed in person that the person registering does not enter it). Never
+// read it from the request. The choice is stable per session, so a retried sign-up is idempotent.
+const TEAM_IBANS = config.teamIbans.filter(isValidIban);
+function assignReferenceIban(req) {
+  if (!TEAM_IBANS.length) return null;
+  const h = crypto.createHash('sha256').update(req.session.id).digest();
+  return TEAM_IBANS[h.readUInt32BE(0) % TEAM_IBANS.length];
+}
 function checkIdentity(v, password) {
   if (!USERNAME_RE.test(v.username)) return 'The username must be 3 to 32 letters, digits, dots, dashes or underscores.';
   if (password !== null && (password.length < 4 || password.length > 200)) return 'The password must be at least 4 characters long.';
@@ -176,10 +184,11 @@ app.post('/signup', a(async (req, res) => {
   if (req.user) return res.redirect(303, home(req.user));
   await slow('signup', req);
   const v = { username: field(req, 'username', 64), display_name: field(req, 'display_name', 80).normalize('NFC'), address: field(req, 'address', 200), phone: field(req, 'phone', 40) };
-  const referenceIban = String(req.body.reference_iban ?? '').slice(0, 64); // sent to the master bank exactly as typed
   const password = String(req.body.password ?? '');
-  const shown = { ...v, reference_iban: referenceIban };
-  const problem = checkIdentity(v, password) || (!referenceIban.trim() ? 'Please give a reference IBAN.' : null);
+  const shown = { ...v };
+  // Assigned by us, never typed by the registrant and never taken from the request body.
+  const referenceIban = assignReferenceIban(req);
+  const problem = checkIdentity(v, password) || (!referenceIban ? 'Sign-up is temporarily unavailable. Please try again shortly.' : null);
   if (problem) return res.status(400).send(signupForm(req, problem, shown));
   if (!reserveUsername(v.username)) return res.status(409).send(signupForm(req, 'This username is already taken.', shown));
   let created;
