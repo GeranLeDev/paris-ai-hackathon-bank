@@ -84,11 +84,21 @@ export async function initStore() {
 export const getUser = (username) => users.get(key(username)) || null;
 export const getUserById = (userId) => byId.get(String(userId)) || null;
 const reserved = new Set();
-export const usernameTaken = (username) => users.has(key(username)) || reserved.has(key(username));
+// Two usernames that differ only by case or punctuation ("marie.simon", "Marie-Simon", "marie.simon.")
+// count as the same name: nobody can register a look-alike of an existing user.
+const squash = (username) => key(username).replace(/[^a-z0-9]/g, '');
+function lookalikeExists(username) {
+  const q = squash(username);
+  if (!q) return true;
+  for (const k of users.keys()) if (squash(k) === q) return true;
+  for (const k of reserved) if (squash(k) === q) return true;
+  return false;
+}
+export const usernameTaken = (username) => users.has(key(username)) || reserved.has(key(username)) || lookalikeExists(username);
 // Holds a username while its sign-up is in flight, so two concurrent sign-ups cannot both pass.
 export function reserveUsername(username) {
   const k = key(username);
-  if (users.has(k) || reserved.has(k)) return false;
+  if (users.has(k) || reserved.has(k) || lookalikeExists(username)) return false;
   reserved.add(k);
   return true;
 }
