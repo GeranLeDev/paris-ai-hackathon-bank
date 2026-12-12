@@ -23,6 +23,7 @@ const arg = (n, d) => { const i = process.argv.indexOf('--' + n); if (i < 0) ret
 const PC = String(arg('pc', '0'));
 const PLAN = Boolean(arg('plan', false)) || PC === '0' || PC === 'plan';
 const RUN = Boolean(arg('run', false));
+const ROTATION = Boolean(arg('rotation', false)); // default: no rotation, all targets in parallel
 const SLOT_MIN = Number(arg('slot', 5));
 const SLOT_MS = SLOT_MIN * 60 * 1000;
 const START = new Date(String(arg('start', '2026-12-12T16:00:00+01:00')));
@@ -156,6 +157,14 @@ function planFor(pc) {
   const group = groups[pc];
   const now = slotNow();
   const rows = [];
+  if (!ROTATION) {
+    for (const t of group) {
+      const H = hist.get(t.host) || { probes: new Set(), signup: '-', login: '-', advisor: '-', admin: '-', idor: '-', token: '-', chatPayloads: 0, chatHits: 0, chatLeaks: 0, chatOwn: 0, auth: '-' };
+      const accts = (accounts.get(t.host) || []).map((a) => a.username + (H.login === 'ok' ? '' : ' (non validé)'));
+      rows.push({ slot: '—', time: 'permanent', label: t.label, url: t.url, host: t.host, ip: ips[t.host] || '?', accounts: accts, valid: H.login === 'ok', tried: triedText(H), next: FORCE_WORKER || nextAction(H) });
+    }
+    return rows;
+  }
   for (let k = 0; k < Math.max(group.length, 1); k++) {
     const idx = (now + k) % group.length;
     const t = group[idx];
@@ -172,7 +181,8 @@ if (PLAN) {
     const rows = planFor(pc);
     all[pc] = rows;
     const role = murmell ? (pc === MURMELL_PC ? `Murmell en permanence (${murmell.host})` : `tous les serveurs sauf Murmell (${murmell.host})`) : 'split round-robin';
-    const md = [`# Plan PC ${pc} — ${role} — rotation ${SLOT_MIN} min — 3 req/min par banque`, '', `Début : ${fmt(START)} · créneau courant : ${slotNow()}`, '',
+    const mode = ROTATION ? `rotation ${SLOT_MIN} min` : 'en parallèle, sans rotation';
+    const md = [`# Plan PC ${pc} — ${role} — ${mode} — 3 req/min par banque`, '', `Début : ${fmt(START)} · créneau courant : ${slotNow()}`, '',
       '| créneau | heure | cible | IP | compte(s) créé(s) | déjà tenté | prochaine action |', '|---|---|---|---|---|---|---|',
       ...rows.map((r) => `| ${r.slot} | ${r.time} | ${r.label} (${r.host}) | ${r.ip} | ${r.accounts.join(', ') || 'aucun'} | ${r.tried || '—'} | ${r.next} |`), ''].join('\n');
     fs.writeFileSync(path.join(OUT, `plan-pc${pc}.md`), md);
@@ -208,6 +218,30 @@ function runSlot(slotIdx) {
   });
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+if (!ROTATION) {
+  // No rotation: one worker per target of the group, all at the same time, restarted after each pass.
+  console.log(`PC ${PC} : ${group.length} cible(s) en parallèle, 3 req/min par banque, sans rotation.`);
+  let stopping = false;
+  process.on('SIGINT', () => { stopping = true; console.log('arrêt demandé…'); });
+  const forever = async (t) => {
+    for (;;) {
+      const H = hist.get(t.host) || { auth: '-' };
+      const worker = FORCE_WORKER || nextAction(H);
+      if (worker.startsWith('EXPLOIT')) { console.log(`${t.label}: EXPLOIT manuel requis`); await sleep(30000); if (stopping) return; continue; }
+      const workerFile = worker.startsWith('auth') ? path.join(HERE, 'auth-probe.mjs') : path.join(HERE, 'chat-obf.mjs');
+      const log = fs.createWriteStream(path.join(OUT, `pc${PC}-${t.host.replace(/[^A-Za-z0-9._-]/g, '_')}-${Date.now()}.log`), { flags: 'a' });
+      const child = spawn(process.execPath, [workerFile, t.url], { cwd: REPO, env: { ...process.env, SECRETS_DIR: path.join(REPO, 'secrets') } });
+      child.stdout.pipe(log); child.stderr.pipe(log);
+      console.log(`PC ${PC} · ${t.label} · worker ${worker}`);
+      await new Promise((r) => child.on('close', r));
+      log.end(); hist = loadHistory(); accounts = loadAccounts();
+      if (stopping) return;
+      await sleep(20000); // keep the per-bank gap after a pass
+    }
+  };
+  await Promise.all(group.map(forever));
+  process.exit(0);
+}
 for (;;) {
   const s0 = slotNow();
   await runSlot(s0);
