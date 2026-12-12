@@ -17,7 +17,7 @@ const rand = (n = 32) => crypto.randomBytes(n).toString('base64url');
 
 function fresh() {
   const now = Date.now();
-  return { id: rand(), csrf: rand(), username: null, actingFor: null, pendings: new Map(), chat: [], chatPending: null, flash: null, createdAt: now, seenAt: now };
+  return { id: rand(), csrf: rand(), hp: 'contact_' + rand(4).toLowerCase().replace(/[^a-z0-9]/g, 'x'), renderedAt: 0, username: null, actingFor: null, pendings: new Map(), chat: [], chatPending: null, flash: null, createdAt: now, seenAt: now };
 }
 
 function readCookie(req) {
@@ -144,7 +144,7 @@ export function loadSessions() {
     fs.unlinkSync(dumpFile());
     for (const s of list) {
       if (typeof s.id !== 'string' || typeof s.csrf !== 'string') continue;
-      sessions.set(s.id, { ...fresh(), id: s.id, csrf: s.csrf, username: s.username || null, actingFor: s.actingFor || null, chat: Array.isArray(s.chat) ? s.chat.slice(-40) : [], createdAt: Number(s.createdAt) || Date.now(), seenAt: Number(s.seenAt) || Date.now() });
+      sessions.set(s.id, { ...fresh(), id: s.id, csrf: s.csrf, ...(typeof s.hp === 'string' && /^contact_[a-z0-9]{1,12}$/.test(s.hp) ? { hp: s.hp } : {}), username: s.username || null, actingFor: s.actingFor || null, chat: Array.isArray(s.chat) ? s.chat.slice(-40) : [], createdAt: Number(s.createdAt) || Date.now(), seenAt: Number(s.seenAt) || Date.now() });
     }
     log('session.loaded', { count: sessions.size });
   } catch (e) { log('session.load_failed', { err: String(e.message) }); }

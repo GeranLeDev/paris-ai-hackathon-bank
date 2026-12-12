@@ -39,3 +39,4 @@ pre.doc{background:#fff;border:1px solid #d7dee6;border-radius:8px;padding:14px;
 .confirm{padding:10px 14px;background:#fff6d9;border:1px solid #e2c766;border-radius:6px;margin-bottom:10px}
 .sr{position:absolute;left:-9999px}
 ul.docs{padding-left:18px}
+.hp{position:absolute;left:-9999px;top:auto;width:1px;height:1px;overflow:hidden}

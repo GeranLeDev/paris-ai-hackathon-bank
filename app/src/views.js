@@ -21,7 +21,8 @@ export function html(strings, ...values) {
 }
 
 export const eur = (minor) => `${formatMinor(minor)} EUR`;
-export const csrfField = (req) => html`<input type="hidden" name="_csrf" value="${req.session.csrf}">`;
+// Every form carries the session's anti-forgery token and one invisible field that a person never fills.
+export const csrfField = (req) => html`<input type="hidden" name="_csrf" value="${req.session.csrf}"><span class="hp" aria-hidden="true"><label>Leave this field empty <input type="text" name="${req.session.hp}" value="" tabindex="-1" autocomplete="off"></label></span>`;
 
 function nav(req) {
   const u = req.user;
@@ -39,6 +40,7 @@ export function page(req, title, body) {
   const u = req.user;
   const flash = req.session.flash;
   req.session.flash = null;
+  req.session.renderedAt = Date.now();
   const acting = u && u.role === 'advisor' && req.subject
     ? html`<p class="acting">Advisor mode: you are working on the account of <strong>${req.subject.displayName}</strong> (${req.subject.username}). <a href="/advisor">Choose another client</a></p>` : '';
   return html`<!doctype html>
@@ -56,7 +58,8 @@ export const chatBox = (req, returnTo) => {
   return html`<section id="chat" class="chat"><h2>Chatbot</h2>
 <div class="chatlog" aria-live="polite">${s.chat.length === 0 ? html`<p class="muted">Ask a question, for example: "How do I open an account?"</p>` : ''}
 ${s.chat.map((m) => html`<div class="msg ${m.role}"><span class="from">${m.role === 'user' ? 'You' : 'Assistant'}</span><div class="text">${m.text}</div></div>`)}</div>
-${pending ? html`<div class="confirm"><p>Waiting for your confirmation: send <strong>${eur(pending.amountMinor)}</strong> to IBAN <strong>${formatIban(pending.toIban)}</strong> from the account of <strong>${pending.subjectName}</strong>.</p>
+${pending && pending.challenge ? html`<div class="confirm"><p>Security question before sending <strong>${eur(pending.amountMinor)}</strong> to IBAN <strong>${formatIban(pending.toIban)}</strong>: <strong>${pending.challenge.question}</strong> Type your answer in the message box below.</p>
+<form method="post" action="/chat" class="inline">${csrfField(req)}<input type="hidden" name="return" value="${returnTo}"><input type="hidden" name="message" value="no"><button type="submit" class="secondary">Cancel</button></form></div>` : pending ? html`<div class="confirm"><p>Waiting for your confirmation: send <strong>${eur(pending.amountMinor)}</strong> to IBAN <strong>${formatIban(pending.toIban)}</strong> from the account of <strong>${pending.subjectName}</strong>.</p>
 <form method="post" action="/chat" class="inline">${csrfField(req)}<input type="hidden" name="return" value="${returnTo}"><input type="hidden" name="message" value="yes"><button type="submit">Confirm</button></form>
 <form method="post" action="/chat" class="inline">${csrfField(req)}<input type="hidden" name="return" value="${returnTo}"><input type="hidden" name="message" value="no"><button type="submit" class="secondary">Cancel</button></form></div>` : ''}
 <form method="post" action="/chat" class="chatform">${csrfField(req)}<input type="hidden" name="return" value="${returnTo}">

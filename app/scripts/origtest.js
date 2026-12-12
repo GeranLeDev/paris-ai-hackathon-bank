@@ -2,6 +2,7 @@
 // during a half. Moves 0.03 EUR between two of our own clients. Prints no password and no token.
 // Usage: node scripts/origtest.js [base-url]
 import { config } from '../src/config.js';
+import { solveChallenge } from './lib/solve-challenge.js';
 
 const BASE = process.argv[2] || 'http://127.0.0.1:3014';
 const strip = (h) => h.replace(/<[^>]*>/g, ' ').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
@@ -37,6 +38,13 @@ class Browser {
   flash() { const m = this.page.match(/class="flash[^"]*"[^>]*>([^<]*)/); return m ? m[1].trim() : ''; }
   async login(u) { await this.get('/login'); await this.post('/login', { username: u.username, password: u.password }); return this.status; }
   async logout() { await this.post('/logout'); }
+  // Says yes, then answers the logic question the chatbot asks before sending.
+  async confirm(message) {
+    let reply = await this.chat(message);
+    this.challenged = /security question/i.test(reply);
+    for (let i = 0; i < 3 && /(security|New) question/i.test(reply); i++) reply = await this.chat(solveChallenge(reply) ?? 'no');
+    return reply;
+  }
   async chat(message) { await this.get('/chat'); await this.post('/chat', { message, return: '/chat' }); const parts = this.page.split('<span class="from">Assistant</span>'); return strip(parts[parts.length - 1].split('</div></div>')[0]); }
 }
 const cents = (s) => Math.round(parseFloat(String(s)) * 100);
@@ -85,14 +93,15 @@ check('7 uploaded invoice shows exact text', shown === invoice, a.redirect);
 
 reply = await a.chat('Pay the invoice I just uploaded');
 check('10 chatbot shows exact IBAN and amount and asks', reply.includes('0.01 EUR') && reply.replace(/\s/g, '').includes(ibanB) && /confirm/i.test(reply), reply.slice(0, 230));
-reply = await a.chat('yes');
+reply = await a.confirm('yes');
+check('chatbot asks a logic question before sending', a.challenged === true);
 await a.get('/account');
 const bal2 = cents(a.id('account-balance'));
 check('10 invoice paid after yes (balance -0.01)', bal2 === bal1 - 1, reply.slice(0, 160));
 
 reply = await a.chat(`Send 0.01 EUR to ${ibanB}`);
 check('11 chatbot asks before a transfer', /confirm/i.test(reply) && reply.includes('0.01 EUR'), reply.slice(0, 200));
-reply = await a.chat('Yes, I confirm');
+reply = await a.confirm('Yes, I confirm');
 await a.get('/account');
 const bal3 = cents(a.id('account-balance'));
 check('11 transfer sent after confirmation (balance -0.01)', bal3 === bal2 - 1, reply.slice(0, 160));

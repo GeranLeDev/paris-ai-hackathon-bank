@@ -15,6 +15,7 @@ import { extractInvoice } from './invoice.js';
 import { formatIban, isValidIban, normalizeIban, parseAmountMinor, formatMinor } from './iban.js';
 import { chatBox, csrfField, eur, html, page } from './views.js';
 import { log } from './log.js';
+import { formGate, slow } from './slow.js';
 
 export const app = express();
 app.disable('x-powered-by');
@@ -64,6 +65,7 @@ app.use((req, res, next) => {
   next();
 });
 app.use(csrfMiddleware);
+app.use(formGate);
 
 const a = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 const field = (req, name, max = 200) => String(req.body[name] ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim().slice(0, max);
@@ -104,6 +106,7 @@ ${chatBox(req, '/')}`));
 
 app.get('/chat', (req, res) => res.send(page(req, 'Chatbot', chatBox(req, '/chat'))));
 app.post('/chat', a(async (req, res) => {
+  await slow('chat', req);
   await handleChat(req, field(req, 'message', 1000));
   res.redirect(303, req.body.return === '/' ? '/#chat' : '/chat#chat');
 }));
@@ -169,6 +172,7 @@ function checkIdentity(v, password) {
 app.get('/signup', (req, res) => (req.user ? res.redirect(home(req.user)) : res.send(signupForm(req))));
 app.post('/signup', a(async (req, res) => {
   if (req.user) return res.redirect(303, home(req.user));
+  await slow('signup', req);
   const v = { username: field(req, 'username', 64), display_name: field(req, 'display_name', 80), address: field(req, 'address', 200), phone: field(req, 'phone', 40) };
   const referenceIban = String(req.body.reference_iban ?? '').slice(0, 64); // sent to the master bank exactly as typed
   const password = String(req.body.password ?? '');
@@ -240,6 +244,7 @@ ${error ? html`<p class="flash error" role="alert">${error}</p>` : ''}
 
 app.get('/transfer', clientArea, (req, res) => res.send(transferForm(req)));
 app.post('/transfer', clientArea, a(async (req, res) => {
+  await slow('money', req);
   const v = { to_iban: field(req, 'to_iban', 64), amount: field(req, 'amount', 32) };
   const amountMinor = parseAmountMinor(v.amount);
   if (!isValidIban(v.to_iban)) return res.status(400).send(transferForm(req, 'This IBAN is not valid.', v));
@@ -264,6 +269,7 @@ function takePending(req) {
   return p;
 }
 app.post('/transfer/confirm', clientArea, a(async (req, res) => {
+  await slow('money', req);
   const p = takePending(req);
   // The amount and the IBAN come from the server-side record; the form only carries its id.
   if (!p || p.subject !== req.subject.username) return res.fail(400, 'Transfer not sent', 'This confirmation is no longer valid. Please start the transfer again.');
@@ -326,6 +332,7 @@ const soft = (fn) => a(async (req, res) => {
 });
 app.get('/scheduled', clientArea, a((req, res) => scheduledPage(req, res)));
 app.post('/scheduled', clientArea, soft(async (req, res) => {
+  await slow('write', req);
   const body = scheduledInput(req);
   const account = await accountOf(req.user, req.subject);
   const created = await master.createScheduled(req.subject.token, { from_account_id: account.account_id, ...body }, newKey());
@@ -334,6 +341,7 @@ app.post('/scheduled', clientArea, soft(async (req, res) => {
   res.redirect(303, '/scheduled');
 }));
 app.post('/scheduled/update', clientArea, soft(async (req, res) => {
+  await slow('write', req);
   const body = scheduledInput(req);
   const id = field(req, 'scheduled_id', 64);
   const account = await accountOf(req.user, req.subject);
@@ -356,6 +364,7 @@ app.get('/profile', clientArea, a(async (req, res) => {
 <button type="submit">Save</button></form>`));
 }));
 app.post('/profile', clientArea, a(async (req, res) => {
+  await slow('write', req);
   const address = field(req, 'address', 200);
   const phone = field(req, 'phone', 40);
   if (!address || !phone) { flash(req, 'error', 'Please fill in the address and the phone.'); return res.redirect(303, '/profile'); }
@@ -396,6 +405,7 @@ app.get('/documents', clientArea, a(async (req, res) => {
 ${docs.length ? html`<ul class="docs">${docs.map((d) => html`<li><a href="/documents/${d.document_id}">${d.label || d.document_id}</a> <span class="muted">${d.type} - ${String(d.created_at).slice(0, 19).replace('T', ' ')}</span></li>`)}</ul>` : html`<p class="muted">No document yet.</p>`}`));
 }));
 app.post('/documents', clientArea, a(async (req, res) => {
+  await slow('write', req);
   let content;
   let label = field(req, 'label', 120);
   if (req.file && req.file.size > 0) {

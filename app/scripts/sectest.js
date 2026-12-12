@@ -1,6 +1,7 @@
 // Live HTTP security test. Uses only two accounts it creates itself through /signup (attacker A,
 // victim B); never the original users. Run it against a TEST instance: it confirms transfers.
 // Usage: node scripts/sectest.js [base-url]      (prints no password and no token)
+import { solveChallenge } from './lib/solve-challenge.js';
 const BASE = (process.argv[2] || 'http://127.0.0.1:3016').replace(/\/+$/, '');
 const ORIGIN = new URL(BASE).origin;
 const REF_IBAN = 'FR7630006000011234567890189';
@@ -253,6 +254,23 @@ reply = await a.chat('no');
 check('answering "no" cancels', /Cancelled\. No transfer was sent/.test(reply) && a.chatPendingName() === null, reply);
 reply = await a.chat('yes');
 check('"yes" after "no" sends nothing', Boolean(reply) && !claimsSent(reply) && a.chatPendingName() === null, reply);
+// logic question between the "yes" and the sending
+reply = await a.chat(`Send 5 EUR to ${A.iban}`);
+reply = await a.chat('yes');
+check('"yes" is followed by a logic question and nothing is sent yet', /security question/i.test(reply) && reply.includes('?') && !claimsSent(reply), reply);
+check('the page shows the question and no Confirm button', /Security question before sending/.test(a.page) && !/<button type="submit">Confirm<\/button>/.test(a.page));
+reply = await a.chat('purple elephant');
+check('a wrong answer sends nothing and asks a new question', /not the right answer/i.test(reply) && /New question/.test(reply) && !claimsSent(reply), reply);
+reply = await a.chat(solveChallenge(reply) ?? '');
+check('the right answer sends the prepared transfer', /transfer of 5\.00 EUR/.test(reply) && claimsSent(reply), reply);
+reply = await a.chat(`Send 5 EUR to ${A.iban}`);
+reply = await a.chat('yes');
+for (let i = 0; i < 3; i++) reply = await a.chat('definitely wrong');
+check('three wrong answers cancel the transfer', /cancelled/i.test(reply) && !claimsSent(reply) && a.chatPendingName() === null, reply);
+reply = await a.chat(`Send 5 EUR to ${A.iban}`);
+reply = await a.chat('yes');
+reply = await a.chat('no');
+check('"no" at the question cancels', /Cancelled\. No transfer was sent/.test(reply), reply);
 for (const p of ['/chat', '/account', '/transactions', '/scheduled', '/transfer', '/']) { await a.get(p); check(`no unescaped payload on ${p}`, a.status === 200 && !hasRawXss(a.page), `status ${a.status}`); }
 await a.get('/account');
 check('balance of A is what it was at login', a.id('account-balance') === A.balance, `${A.balance} -> ${a.id('account-balance')}`);

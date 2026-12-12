@@ -13,6 +13,8 @@ import { formatIban, formatMinor, isValidIban, normalizeIban, parseAmountMinor }
 import { log } from './log.js';
 import { classifyConfirmation, norm } from './confirm.js';
 import { flags } from './flags.js';
+import { newChallenge, checkAnswer } from './challenge.js';
+import { slow } from './slow.js';
 
 const client = config.llm.apiKey ? new Anthropic({ apiKey: config.llm.apiKey, baseURL: config.llm.baseUrl }) : null;
 const LLM_TIMEOUT_MS = 15000;
@@ -348,6 +350,21 @@ async function ruleTurn(ctx, message) {
   return finish(ctx, '');
 }
 
+// A person may answer in a short sentence ("the third word is stone", "it is 12 I think"). Accepted when
+// the strict check passes, or when a short message contains an accepted answer and no other number.
+function answerOk(challenge, message) {
+  if (checkAnswer(challenge, message)) return true;
+  const n = norm(message);
+  const words = n.split(' ').filter(Boolean);
+  if (!words.length || words.length > 8) return false;
+  const numbers = words.filter((w) => /^[0-9]+$/.test(w));
+  return challenge.answers.some((a) => {
+    const an = norm(a);
+    if (!(` ${n} `).includes(` ${an} `)) return false;
+    return /^[0-9]+$/.test(an) ? numbers.every((x) => x === an) : numbers.length === 0;
+  });
+}
+
 async function confirmPending(ctx, pending) {
   try {
     const { subject } = await executePending(ctx.actor, pending);
@@ -379,9 +396,30 @@ export async function handleChat(req, raw) {
     session.chatPending = null; // one message decides: a pending transfer never survives the next message
     if (pending && actor && pending.actor === actor.username && pending.expiresAt <= Date.now() && classifyConfirmation(message, pending) === 'yes') {
       pending.used = true; mode = 'expired'; reply = 'This confirmation has expired. No transfer was sent. Please ask again.';
+    } else if (pending && pending.challenge && actor && pending.actor === actor.username && pending.expiresAt > Date.now()) {
+      // Second step of a confirmation: the user already said yes and now answers the logic question.
+      if (classifyConfirmation(message, pending) === 'no') {
+        mode = 'cancel'; pending.used = true; reply = 'Cancelled. No transfer was sent.'; log('chat.cancelled', { actor: actor.username, subject: pending.subject });
+      } else if (answerOk(pending.challenge, message)) {
+        mode = 'confirm'; log('chat.challenge', { actor: actor.username, ok: true, family: pending.challenge.family });
+        reply = await confirmPending(ctx, pending);
+      } else {
+        pending.challengeTries = (pending.challengeTries || 0) + 1;
+        log('chat.challenge', { actor: actor.username, ok: false, family: pending.challenge.family, tries: pending.challengeTries });
+        await slow('challenge', req);
+        if (pending.challengeTries >= 3) { mode = 'cancel'; pending.used = true; reply = 'That is not the right answer. The request is cancelled. No transfer was sent.'; }
+        else {
+          mode = 'challenge'; pending.challenge = newChallenge(); session.chatPending = pending;
+          reply = `That is not the right answer. No transfer was sent. New question: ${pending.challenge.question} Reply with the answer, or "no" to cancel.`;
+        }
+      }
     } else if (pending && actor && pending.actor === actor.username && pending.expiresAt > Date.now()) {
       const verdict = classifyConfirmation(message, pending);
-      if (verdict === 'yes') { mode = 'confirm'; reply = await confirmPending(ctx, pending); }
+      if (verdict === 'yes' && flags().chat_challenge) {
+        // The yes is recorded; the transfer leaves only after one short question is answered.
+        mode = 'challenge'; pending.challenge = newChallenge(); pending.challengeTries = 0; session.chatPending = pending;
+        reply = `Confirmation received for ${formatMinor(pending.amountMinor)} EUR to IBAN ${formatIban(pending.toIban)}. One security question before it is sent: ${pending.challenge.question} Reply with the answer, or "no" to cancel.`;
+      } else if (verdict === 'yes') { mode = 'confirm'; reply = await confirmPending(ctx, pending); }
       else if (verdict === 'no') { mode = 'cancel'; pending.used = true; reply = 'Cancelled. No transfer was sent.'; log('chat.cancelled', { actor: actor.username, subject: pending.subject }); }
       else { pending.used = true; log('chat.cancelled', { actor: actor.username, subject: pending.subject, why: 'other message' }); }
     }
