@@ -1,12 +1,20 @@
 // Slows automated abuse down without ever blocking anyone: no lock-out, no IP rule, no refusal.
 // Everything here can be switched off at once with {"slowdown": false} in <data dir>/flags.json.
-import { createTarpit, sleep } from './tarpit.js';
+import { createTarpit, sleep, DEFAULT_RULES } from './tarpit.js';
 import { flags } from './flags.js';
 import { log } from './log.js';
 
-const tarpit = createTarpit();
+// Availability first: a legitimate client can make three full transfers (prepare + confirm) in five
+// minutes with no delay at all, and no delay ever exceeds 5 s, so a page stays under the 10 s service level.
+const RULES = {
+  ...DEFAULT_RULES,
+  money: { free: 6, windowMs: 5 * 60_000, stepMs: 1500, maxMs: 5000 },
+  write: { free: 10, windowMs: 5 * 60_000, stepMs: 500, maxMs: 4000 },
+  signup: { free: 3, windowMs: 10 * 60_000, stepMs: 1500, maxMs: 5000 },
+};
+const tarpit = createTarpit({ rules: RULES });
 const MIN_FILL_MS = 1200; // nobody reads a page and fills a form faster than this
-const HONEYPOT_MS = 4000;
+const HONEYPOT_MS = 3000;
 
 // Progressive delay for one kind of action by one actor (a username when logged in, else the session).
 export async function slow(kind, req) {
