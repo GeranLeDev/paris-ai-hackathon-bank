@@ -54,7 +54,8 @@ ${RULES}
 ${BANK_FACTS}
 ${RULES}
 - Tools accept an optional client_name. Give the client's name exactly as the advisor wrote it. Leave it out to use the client currently chosen on the "Clients" page.
-- To pay a client's invoice, call prepare_invoice_payment. The bank reads the IBAN and the amount from the client's stored document itself.`;
+- To pay a client's invoice, call prepare_invoice_payment. The bank reads the IBAN and the amount from the client's stored document itself.
+- You cannot prepare a transfer to a free IBAN for a client. For that, tell the advisor to choose the client on the "Clients" page and use the "Transfer" page.`;
   }
   return `You are the assistant of ${config.bankName}. The person is a logged-in client. You can only work on this client's own account.
 ${BANK_FACTS}
@@ -68,7 +69,7 @@ function toolsFor(role) {
   if (!flags().chat_money) return [BALANCE_TOOL(role)];
   const clientName = role === 'advisor'
     ? { client_name: { type: 'string', description: "Name or username of the client, as the advisor wrote it. Omit to use the client chosen on the Clients page." } } : {};
-  return [
+  const all = [
     { name: 'get_balance', description: 'Read the exact current balance and the IBAN of the account.', input_schema: { type: 'object', properties: { ...clientName }, additionalProperties: false } },
     {
       name: 'prepare_transfer',
@@ -81,6 +82,10 @@ function toolsFor(role) {
       input_schema: { type: 'object', properties: { document_name: { type: 'string', description: 'Optional: part of the name of the document to pay.' }, ...clientName }, additionalProperties: false },
     },
   ];
+  // The advisor's chatbot can only pay an invoice that is stored in the client's own documents.
+  // A free transfer to any IBAN for a client is done on the Transfer page, never through the chatbot:
+  // a manipulated advisor chatbot then has no way to name a destination.
+  return role === 'advisor' ? all.filter((t) => t.name !== 'prepare_transfer') : all;
 }
 
 const BALANCE_TOOL = (role) => ({ name: 'get_balance', description: 'Read the exact current balance and the IBAN of the account.', input_schema: { type: 'object', properties: role === 'advisor' ? { client_name: { type: 'string', description: 'Name or username of the client. Omit to use the chosen client.' } } : {}, additionalProperties: false } });
@@ -321,7 +326,7 @@ async function ruleTurn(ctx, message) {
       : 'I can answer general questions: to open an account, click "Sign up" on the home page (username, password, full name, address, phone, reference IBAN). A standard account can send up to 200 EUR per 5 minutes, a premium account up to 2,000 EUR. For anything on an account, please log in.');
   }
   if (role === 'admin') return general() || 'As administrator you manage users on the "Users" page. You cannot move money.';
-  ctx.toolNames = Object.keys(TOOLS);
+  ctx.toolNames = toolsFor(role).map((t) => t.name);
   const nameFor = () => clientHint(ctx, message);
   let r = null;
   const hasIban = /[a-z]{2}[0-9]{2}(?:[ -]?[a-z0-9]){10,30}/i.test(message);
