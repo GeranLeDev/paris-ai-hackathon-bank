@@ -48,6 +48,10 @@ First deployment on a new server (installs Node and Caddy, HTTPS through sslip.i
 
 A burst of `authz.denied`, or a `transfer.sent` nobody asked for, means someone found something. Patch, redeploy, keep the bank online: checks that arrive while it is offline fail, and IP filtering or blocking is forbidden.
 
+### Documents and PDF invoices
+
+The Documents page accepts a PDF or plain text and refuses anything else by its content, whatever the file name. The text layer of a PDF is read in an isolated worker with a time limit (`src/pdf.js`, `src/pdf-worker.js`); a scanned PDF is transcribed by the model, which has no tools. The text is what is stored in the master bank, shown on the page and used by the chatbot. `{"pdf_only": true}` in `flags.json` restricts uploads to PDF.
+
 ### Slowing attackers down, and decoys (never blocking anyone)
 
 - Progressive delays per account, a minimum form-fill time, an invisible "leave empty" field, and one short logic question before the chatbot sends a transfer (`src/slow.js`, `src/tarpit.js`, `src/challenge.js`).

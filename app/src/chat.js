@@ -112,8 +112,11 @@ function matchClients(text, chosen) {
     if (score) hits.push({ c, score });
   }
   if (!hits.length) return [];
-  const best = Math.max(...hits.map((h) => h.score));
-  let top = hits.filter((h) => h.score === best).map((h) => h.c);
+  // An original client always wins over an account opened by sign-up, whatever the score: a sign-up
+  // cannot take a username or a full name that makes the advisor's request land on it instead.
+  const pool = hits.some((h) => h.c.original) ? hits.filter((h) => h.c.original) : hits;
+  const best = Math.max(...pool.map((h) => h.score));
+  let top = pool.filter((h) => h.score === best).map((h) => h.c);
   if (top.length > 1 && chosen && top.some((c) => c.userId === chosen.userId)) top = [chosen];
   if (top.length > 1 && top.some((c) => c.original)) top = top.filter((c) => c.original);
   return top;

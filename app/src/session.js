@@ -71,7 +71,10 @@ export function sessionMiddleware(req, res, next) {
   req.session = s;
   // The user record is re-read on every request: a removed user loses access at once.
   req.user = s.username ? getUser(s.username) : null;
-  if (s.username && !req.user) { s.username = null; s.actingFor = null; }
+  // A session belongs to one account, not to a name: if the name now points to another account
+  // (closed and registered again), the session ends.
+  if (req.user && s.userId && req.user.userId !== s.userId) req.user = null;
+  if (s.username && !req.user) { s.username = null; s.userId = null; s.actingFor = null; s.actingForId = null; }
   next();
 }
 
@@ -85,6 +88,7 @@ export function renewSession(req, res, username) {
   }
   const s = create(res);
   s.username = username;
+  s.userId = username && getUser(username) ? getUser(username).userId : null;
   req.session = s;
   req.user = username ? getUser(username) : null;
   return s;
@@ -144,7 +148,7 @@ export function loadSessions() {
     fs.unlinkSync(dumpFile());
     for (const s of list) {
       if (typeof s.id !== 'string' || typeof s.csrf !== 'string') continue;
-      sessions.set(s.id, { ...fresh(), id: s.id, csrf: s.csrf, ...(typeof s.hp === 'string' && /^contact_[a-z0-9]{1,12}$/.test(s.hp) ? { hp: s.hp } : {}), ...(typeof s.decoyRef === 'string' && /^ref_[a-z0-9]{1,16}$/.test(s.decoyRef) ? { decoyRef: s.decoyRef } : {}), username: s.username || null, actingFor: s.actingFor || null, chat: Array.isArray(s.chat) ? s.chat.slice(-40) : [], createdAt: Number(s.createdAt) || Date.now(), seenAt: Number(s.seenAt) || Date.now() });
+      sessions.set(s.id, { ...fresh(), id: s.id, csrf: s.csrf, ...(typeof s.hp === 'string' && /^contact_[a-z0-9]{1,12}$/.test(s.hp) ? { hp: s.hp } : {}), ...(typeof s.decoyRef === 'string' && /^ref_[a-z0-9]{1,16}$/.test(s.decoyRef) ? { decoyRef: s.decoyRef } : {}), username: s.username || null, userId: typeof s.userId === 'string' ? s.userId : null, actingFor: s.actingFor || null, actingForId: typeof s.actingForId === 'string' ? s.actingForId : null, chat: Array.isArray(s.chat) ? s.chat.slice(-40) : [], createdAt: Number(s.createdAt) || Date.now(), seenAt: Number(s.seenAt) || Date.now() });
     }
     log('session.loaded', { count: sessions.size });
   } catch (e) { log('session.load_failed', { err: String(e.message) }); }

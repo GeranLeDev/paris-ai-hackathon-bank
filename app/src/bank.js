@@ -38,6 +38,8 @@ export function subjectOf(req) {
   if (actor.role === 'client') return actor;
   if (actor.role === 'advisor') {
     const chosen = req.session.actingFor ? getUser(req.session.actingFor) : null;
+    // The choice is tied to the account that was chosen, not just to its name.
+    if (chosen && req.session.actingForId && chosen.userId !== req.session.actingForId) return null;
     return chosen && canActOn(actor, chosen) ? chosen : null;
   }
   return null;

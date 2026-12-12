@@ -38,3 +38,12 @@ Source: a 3 min 30 voice recording of our questions to an organiser, transcribed
 - The chatbot is not only a support chatbot: "it is the chatbot that does things". The user uploads an invoice and the chatbot must make the wire transfer.
 - The invoice is plain text with an IBAN, not a photo and not a scan.
 - A chatbot is required in every case, including when nobody is logged in.
+
+## Third recording and example document (~12:45)
+
+- Invoices are given as PDF files. The example shown is a one-page invoice with line numbers in the margin, line items, "Amount due: 18.40 EUR", a "Please pay ... by wire transfer" sentence and an "IBAN:" line. The real one will be different.
+- The reference IBAN given at sign-up is assigned by the organisers from a list. Our score is the sum of what is on the accounts that are ours (the team IBANs); other accounts do not count.
+- Decoys: do not use made-up IBANs as decoys. A generated IBAN is not really random and could match a real one.
+- Hard to hear: something about attackers acting "as a client and also as someone who has rights". Treat the advisor and admin accounts as targets.
+
+Consequence: the Documents page accepts a PDF (its text is read, stored and shown), still accepts plain text, and refuses every other file type by content.

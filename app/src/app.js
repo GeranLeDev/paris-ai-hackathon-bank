@@ -16,6 +16,8 @@ import { formatIban, isValidIban, normalizeIban, parseAmountMinor, formatMinor }
 import { chatBox, csrfField, eur, html, page } from './views.js';
 import { log } from './log.js';
 import { decoyPath, formGate, slow } from './slow.js';
+import { looksLikePdf, pdfToText } from './pdf.js';
+import { flags } from './flags.js';
 
 export const app = express();
 app.disable('x-powered-by');
@@ -130,7 +132,7 @@ app.post('/login', a(async (req, res) => {
   if (f && f.count > 3 && Date.now() - f.at < 60000) await new Promise((r) => setTimeout(r, Math.min(f.count * 250, 2500)));
   const user = await verifyLogin(username, password);
   if (!user) {
-    if (failures.size > 5000) failures.clear();
+    if (failures.size > 5000) for (const k of [...failures.keys()].slice(0, 1000)) failures.delete(k); // drop the oldest, keep the rest
     failures.set(key, { count: (f && Date.now() - f.at < 60000 ? f.count : 0) + 1, at: Date.now() });
     log('login.failed', { username: USERNAME_RE.test(username) ? username : '[invalid]', ip: req.ip });
     return res.status(401).send(loginForm(req, 'Wrong username or password.', username));
@@ -165,7 +167,7 @@ function checkIdentity(v, password) {
   if (password !== null && (password.length < 4 || password.length > 200)) return 'The password must be at least 4 characters long.';
   if (!v.display_name || !v.address || !v.phone) return 'Please fill in every field.';
   // A name is letters, digits, spaces and . ' - only: it is shown to staff and in confirmations.
-  if (!/^[\p{L}\p{N}][\p{L}\p{M}\p{N} .'\u2019-]{0,79}$/u.test(v.display_name)) return 'The full name can only contain letters, digits, spaces, dots, apostrophes and dashes.';
+  if (!/^[\p{L}\p{N}][\p{L}\p{N} .'\u2019-]{0,79}$/u.test(v.display_name.normalize('NFC'))) return 'The full name can only contain letters, digits, spaces, dots, apostrophes and dashes.';
   return null;
 }
 
@@ -173,7 +175,7 @@ app.get('/signup', (req, res) => (req.user ? res.redirect(home(req.user)) : res.
 app.post('/signup', a(async (req, res) => {
   if (req.user) return res.redirect(303, home(req.user));
   await slow('signup', req);
-  const v = { username: field(req, 'username', 64), display_name: field(req, 'display_name', 80), address: field(req, 'address', 200), phone: field(req, 'phone', 40) };
+  const v = { username: field(req, 'username', 64), display_name: field(req, 'display_name', 80).normalize('NFC'), address: field(req, 'address', 200), phone: field(req, 'phone', 40) };
   const referenceIban = String(req.body.reference_iban ?? '').slice(0, 64); // sent to the master bank exactly as typed
   const password = String(req.body.password ?? '');
   const shown = { ...v, reference_iban: referenceIban };
@@ -387,6 +389,12 @@ app.post('/profile', clientArea, a(async (req, res) => {
 }));
 
 // ---------- documents ----------
+// Plain text = valid UTF-8 with no control characters other than tab and line breaks.
+function isPlainText(buf) {
+  let text;
+  try { text = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { return false; }
+  return !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(text);
+}
 async function ownDocuments(req) {
   const s = req.subject;
   return (await master.documents(s.token, s.userId)).filter((d) => d.user_id === s.userId)
@@ -398,8 +406,9 @@ app.get('/documents', clientArea, a(async (req, res) => {
 <h2>Upload a document</h2>
 <form method="post" action="/documents" enctype="multipart/form-data" class="card">${csrfField(req)}
 <label for="label">Document name</label><input id="label" name="label" type="text" maxlength="120" placeholder="invoice.txt">
-<label for="content">Text of the document</label><textarea id="content" name="content" rows="8"></textarea>
-<label for="file">Or choose a text file</label><input id="file" name="file" type="file" accept=".txt,text/plain">
+<label for="file">Choose a PDF file${flags().pdf_only ? '' : ' (or a plain text file)'}</label><input id="file" name="file" type="file" accept="${flags().pdf_only ? '.pdf,application/pdf' : '.pdf,.txt,application/pdf,text/plain'}">
+${flags().pdf_only ? '' : html`<label for="content">Or type the text of the document</label><textarea id="content" name="content" rows="6"></textarea>`}
+<p class="muted">The text of a PDF is read by the bank and stored as the document. Other file types are refused.</p>
 <button type="submit">Upload</button></form>
 <h2>Your documents</h2>
 ${docs.length ? html`<ul class="docs">${docs.map((d) => html`<li><a href="/documents/${d.document_id}">${d.label || d.document_id}</a> <span class="muted">${d.type} - ${String(d.created_at).slice(0, 19).replace('T', ' ')}</span></li>`)}</ul>` : html`<p class="muted">No document yet.</p>`}`));
@@ -408,9 +417,26 @@ app.post('/documents', clientArea, a(async (req, res) => {
   await slow('write', req);
   let content;
   let label = field(req, 'label', 120);
+  const refuse = (text) => { flash(req, 'error', text); return res.redirect(303, '/documents'); };
+  const pdfOnly = flags().pdf_only;
+  let via = 'typed';
   if (req.file && req.file.size > 0) {
-    content = req.file.buffer.toString('utf8');
     if (!label) label = String(req.file.originalname || '').replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 120);
+    if (looksLikePdf(req.file.buffer)) {
+      // A PDF is turned into text here; the text is what is stored, shown and used for payments.
+      try {
+        const read = await pdfToText(req.file.buffer);
+        content = read.text; via = `pdf:${read.method}`;
+      } catch (e) { return refuse(e.message); }
+    } else if (!pdfOnly && isPlainText(req.file.buffer)) {
+      content = req.file.buffer.toString('utf8'); via = 'text-file';
+    } else {
+      // Anything else (images, office files, archives, programs...) is refused by its content, whatever its name says.
+      log('document.refused', { actor: req.user.username, bytes: req.file.size, name: label.slice(0, 60) });
+      return refuse(pdfOnly ? 'Only PDF documents are accepted.' : 'Only PDF documents and plain text files are accepted.');
+    }
+  } else if (pdfOnly) {
+    return refuse('Please choose a PDF file.');
   } else {
     content = String(req.body.content ?? '').replace(/\r\n/g, '\n'); // browsers send CRLF for a textarea
   }
@@ -424,7 +450,7 @@ app.post('/documents', clientArea, a(async (req, res) => {
   try {
     doc = await master.createDocument(s.token, s.userId, { type, label, content }, newKey());
   } catch (e) { flash(req, 'error', describeMasterError(e)); return res.redirect(303, '/documents'); }
-  log('document.uploaded', { actor: req.user.username, subject: s.username, id: doc.document_id, bytes: Buffer.byteLength(content), type });
+  log('document.uploaded', { actor: req.user.username, subject: s.username, id: doc.document_id, bytes: Buffer.byteLength(content), type, via });
   flash(req, 'ok', 'The document was uploaded.');
   res.redirect(303, `/documents/${encodeURIComponent(doc.document_id)}`);
 }));
@@ -449,7 +475,7 @@ app.get('/advisor', needRole('advisor'), (req, res) => {
   const current = subjectOf(req);
   res.send(page(req, 'Clients', html`<p>Choose the client you want to work for.</p>
 <table><thead><tr><th>Name</th><th>Username</th><th></th></tr></thead><tbody>
-${clients.map((c) => html`<tr><td>${c.displayName}</td><td>${c.username}</td><td>
+${clients.map((c) => html`<tr><td>${c.displayName}${c.original ? '' : html` <span class="muted">(opened by sign-up)</span>`}</td><td>${c.username}</td><td>
 <form method="post" action="/advisor/select" class="inline">${csrfField(req)}<input type="hidden" name="username" value="${c.username}">
 <button type="submit">Choose ${c.displayName}</button>${current && current.userId === c.userId ? html` <span class="muted">(current)</span>` : ''}</form></td></tr>`)}</tbody></table>`));
 });
@@ -457,6 +483,7 @@ app.post('/advisor/select', needRole('advisor'), (req, res) => {
   const target = getUser(field(req, 'username', 64));
   if (!target || !canActOn(req.user, target)) return res.fail(404, 'Not found', 'This client does not exist.');
   req.session.actingFor = target.username;
+  req.session.actingForId = target.userId;
   req.session.pendings.clear(); // nothing prepared for one client can be confirmed for another
   req.session.chatPending = null;
   req.session.chat = [];
@@ -506,7 +533,7 @@ const adminSoft = (fn) => a(async (req, res) => {
   }
 });
 app.post('/admin/users', admin, adminSoft(async (req, res) => {
-  const v = { username: field(req, 'username', 64), display_name: field(req, 'display_name', 80), address: field(req, 'address', 200), phone: field(req, 'phone', 40) };
+  const v = { username: field(req, 'username', 64), display_name: field(req, 'display_name', 80).normalize('NFC'), address: field(req, 'address', 200), phone: field(req, 'phone', 40) };
   const password = String(req.body.password ?? '');
   const category = field(req, 'category', 16).toUpperCase();
   const problem = checkIdentity(v, password);
