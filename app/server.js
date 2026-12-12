@@ -9,7 +9,8 @@ const { loadSessions, saveSessions } = await import('./src/session.js');
 loadSessions();
 
 const server = app.listen(config.port, process.env.HOST || '127.0.0.1', () => {
-  log('server.listening', { port: config.port, prod: config.prod, llm: Boolean(config.llm.apiKey), model: config.llm.model });
+  log('server.listening', { port: config.port, prod: config.prod, llm: Boolean(config.llm.apiKey), model: config.llm.model, test_no_transfer: process.env.BANK_TEST_NO_TRANSFER === '1' });
+  if (config.prod && process.env.BANK_TEST_NO_TRANSFER === '1') { log('server.misconfigured', { why: 'BANK_TEST_NO_TRANSFER must never be set in production' }); process.exit(1); }
 });
 server.requestTimeout = 70000;
 server.keepAliveTimeout = 130000; // longer than the reverse proxy's idle time

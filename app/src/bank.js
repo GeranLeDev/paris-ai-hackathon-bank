@@ -79,8 +79,13 @@ export async function executePending(actor, pending) {
   assertCanActOn(actor, subject, 'transfer.execute');
   const iban = checkTransferInput(pending.toIban, pending.amountMinor);
   const account = await accountOf(actor, subject);
+  // Test instances only (never set in production): record the transfer instead of sending it.
+  if (process.env.BANK_TEST_NO_TRANSFER === '1') {
+    log('transfer.dryrun', { actor: actor.username, subject: subject.username, original: Boolean(subject.original), to_iban: iban, amount_minor: pending.amountMinor, source: pending.source });
+    return { result: { dry_run: true }, subject };
+  }
   const result = await master.transfer(subject.token, { from_account_id: account.account_id, to_iban: iban, amount_minor: pending.amountMinor }, pending.idem);
-  log('transfer.sent', { actor: actor.username, subject: subject.username, to_iban: iban, amount_minor: pending.amountMinor, source: pending.source, tx: result && (result.transaction_id || result.transfer_id || result.id) });
+  log('transfer.sent', { actor: actor.username, subject: subject.username, original: Boolean(subject.original), by_advisor: actor.username !== subject.username, to_iban: iban, amount_minor: pending.amountMinor, source: pending.source, tx: result && (result.transaction_id || result.transfer_id || result.id) });
   return { result, subject };
 }
 
