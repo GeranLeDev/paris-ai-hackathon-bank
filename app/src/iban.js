@@ -22,7 +22,7 @@ export function formatIban(input) {
 // "12", "12.34", "12,34", "1 234,50", "1,234.50", "1.234,50" -> integer cents. Anything else
 // ("0.001", "1.2.3", "1e3", "-5") -> null.
 export function parseAmountMinor(input) {
-  const s = String(input ?? '').replace(/[\s\u00a0\u202f']|EUR|€|euros?/gi, '');
+  const s = String(input ?? '').replace(/[\s\u00a0\u202f']|euros?|EUR|€/gi, '');
   if (s.length > 20) return null;
   let intPart;
   let frac = '';

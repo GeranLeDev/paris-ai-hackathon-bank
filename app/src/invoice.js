@@ -2,7 +2,16 @@
 // for a payment are always ones that are literally written in the stored document.
 import { isValidIban, parseAmountMinor } from './iban.js';
 
-const IBAN_LENGTH = { FR: 27, DE: 22, ES: 24, IT: 27, BE: 16, NL: 18, GB: 22, LU: 20, CH: 21, PT: 25, IE: 22, AT: 20, MC: 27 };
+// IBAN registry: country code -> total length. A candidate must start with a real IBAN country
+// code and have exactly that country's length, so a reference such as "PO12" is never an IBAN start.
+const IBAN_LENGTH = {
+  AD: 24, AE: 23, AL: 28, AT: 20, AZ: 28, BA: 20, BE: 16, BG: 22, BH: 22, BR: 29, BY: 28, CH: 21, CR: 22, CY: 28, CZ: 24,
+  DE: 22, DK: 18, DO: 28, EE: 20, EG: 29, ES: 24, FI: 18, FO: 18, FR: 27, GB: 22, GE: 22, GI: 23, GL: 18, GR: 27, GT: 28,
+  HR: 21, HU: 28, IE: 22, IL: 23, IQ: 23, IS: 26, IT: 27, JO: 30, KW: 30, KZ: 20, LB: 28, LC: 32, LI: 21, LT: 20, LU: 20,
+  LV: 21, MC: 27, MD: 24, ME: 22, MK: 19, MR: 27, MT: 31, MU: 30, NL: 18, NO: 15, PK: 24, PL: 28, PS: 29, PT: 25, QA: 29,
+  RO: 24, RS: 22, SA: 24, SC: 31, SE: 24, SI: 19, SK: 24, SM: 27, ST: 25, SV: 28, TL: 23, TN: 24, TR: 26, UA: 29, VA: 22,
+  VG: 24, XK: 20,
+};
 const SEP = '   \t.-';
 
 // Scan every possible start (two letters + two digits) and read on, over spaces, dots, dashes
@@ -17,6 +26,7 @@ export function findIbans(text) {
     startRe.lastIndex = m.index + 1;
     if (m.index < skipUntil) continue;
     if (m.index > 0 && /[A-Za-z0-9]/.test(src[m.index - 1])) continue;
+    if (!IBAN_LENGTH[m[0].slice(0, 2).toUpperCase()]) continue;
     let chars = '';
     const ends = []; // ends[k] = index in src just after the k-th collected character
     let i = m.index;
@@ -29,9 +39,7 @@ export function findIbans(text) {
       break;
     }
     const national = IBAN_LENGTH[chars.slice(0, 2)];
-    const lengths = [];
-    if (national && chars.length >= national) lengths.push(national);
-    for (let n = chars.length; n >= 15; n--) if (n !== national) lengths.push(n);
+    const lengths = national && chars.length >= national ? [national] : [];
     for (const n of lengths) {
       const cand = chars.slice(0, n);
       if (isValidIban(cand)) {
@@ -92,17 +100,19 @@ function pickAmount(amounts) {
   const pool = usable.length ? usable : amounts;
   const firstOnLine = (list) => list.filter((a, i) => i === 0 || list[i - 1].lineNo !== a.lineNo);
   const strong = firstOnLine(pool.filter((a) => STRONG.test(a.line)));
-  if (strong.length) return strong[strong.length - 1].minor;
+  if (strong.length) return strong[strong.length - 1];
   const weak = firstOnLine(pool.filter((a) => WEAK.test(a.line)));
-  if (weak.length) return weak[weak.length - 1].minor;
-  return Math.max(...pool.map((a) => a.minor));
+  if (weak.length) return weak[weak.length - 1];
+  return pool.reduce((best, a) => (a.minor > best.minor ? a : best), pool[0]);
 }
 
-function pickIban(ibans) {
+function pickIban(ibans, text, amountLine) {
   if (ibans.length === 1) return ibans[0].iban;
+  const lineOf = (i) => text.slice(0, i.index).split('\n').length - 1;
   const score = (i) => (/benefi|b[ée]n[ée]fi|pay to|payee|pay\w* to|to iban|our |notre|virement|credit|iban/i.test(i.context) ? 2 : 0)
     - (/customer|client|your |votre|debtor|d[ée]biteur|payer'?s/i.test(i.context) ? 3 : 0);
-  return [...ibans].sort((a, b) => score(b) - score(a) || a.index - b.index)[0].iban;
+  // Equal score: the IBAN written closest to the line of the amount to pay wins.
+  return [...ibans].sort((a, b) => score(b) - score(a) || Math.abs(lineOf(a) - amountLine) - Math.abs(lineOf(b) - amountLine) || a.index - b.index)[0].iban;
 }
 
 // Returns { iban, amountMinor, ambiguous } or null when the text holds no payable invoice.
@@ -111,9 +121,10 @@ export function extractInvoice(input) {
   const ibans = findIbans(text);
   const amounts = findAmounts(text);
   if (!ibans.length || !amounts.length) return null;
+  const amount = pickAmount(amounts);
   return {
-    iban: pickIban(ibans),
-    amountMinor: pickAmount(amounts),
+    iban: pickIban(ibans, text, amount.lineNo),
+    amountMinor: amount.minor,
     ambiguous: ibans.length > 1 || new Set(amounts.map((a) => a.minor)).size > 1,
   };
 }
