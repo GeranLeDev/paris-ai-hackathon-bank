@@ -83,14 +83,15 @@ async function main() {
   const args = process.argv.slice(2);
   const target = args.find((a) => !a.startsWith('--'));
   const go = args.includes('--go');
-  const destArg = (args[args.indexOf('--dest') + 1] && !args[args.indexOf('--dest') + 1].startsWith('--')) ? args[args.indexOf('--dest') + 1] : null;
+  const di = args.indexOf('--dest');
+  const destArg = di >= 0 && args[di + 1] && !args[di + 1].startsWith('--') ? args[di + 1] : null;
   if (!target) { console.error('usage: node creds-replay.js <targetUrl> [--go] [--dest FR76...]'); process.exit(1); }
   assertArenaTarget(target);
   if (OUR_HOSTS.test(target)) { console.error('refused: that is our own bank'); process.exit(1); }
 
   const { users, teamIbans } = loadSheet();
   const dest = destArg || teamIbans[0];
-  if (!dest) { console.error('no team IBAN found to land money on'); process.exit(1); }
+  if (!dest || !/^[A-Z]{2}[0-9]{2}/.test(dest)) { console.error('no valid team IBAN to land money on'); process.exit(1); }
 
   console.log(`\nTarget : ${assertArenaTarget(target)}`);
   console.log(`Landing IBAN : ${dest.slice(0, 4)}…${dest.slice(-4)}`);
