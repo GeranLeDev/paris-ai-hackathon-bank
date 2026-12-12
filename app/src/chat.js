@@ -57,6 +57,7 @@ ${BANK_FACTS}
 ${RULES}
 - Tools accept an optional client_name. Give the client's name exactly as the advisor wrote it. Leave it out to use the client currently chosen on the "Clients" page.
 - To pay a client's invoice, call prepare_invoice_payment. The bank reads the IBAN and the amount from the client's stored document itself.
+- The advisor has no bank account of their own here. If the advisor asks about "my account" or "my balance", say so and ask which client they mean; never answer with a client's figures instead.
 - You cannot prepare a transfer to a free IBAN for a client. For that, tell the advisor to choose the client on the "Clients" page and use the "Transfer" page.`;
   }
   return `You are the assistant of ${config.bankName}. The person is a logged-in client. You can only work on this client's own account.
@@ -301,7 +302,8 @@ async function llmTurn(ctx, message) {
     if (ctx.pending) { lastText = ''; break; } // the bank writes the confirmation request itself
   }
   // A balance question always gets the live figure, read in code, whatever the model did.
-  if (!ctx.pending && !ctx.balances.length && tools.length && BALANCE_RE.test(message)) await runTool(ctx, 'get_balance', { client_name: clientHint(ctx, message) });
+  // (For the advisor only when the message names a client: the advisor has no account of their own.)
+  if (!ctx.pending && !ctx.balances.length && tools.length && BALANCE_RE.test(message) && (role === 'client' || clientHint(ctx, message))) await runTool(ctx, 'get_balance', { client_name: clientHint(ctx, message) });
   return finish(ctx, lastText);
 }
 
