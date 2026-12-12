@@ -145,6 +145,40 @@ export function removeUser(userId) {
   byId.delete(u.userId);
 }
 
+// After each reset of the master bank, accounts opened by sign-up are closed there and their tokens
+// stop working. This removes them from our own registry so they no longer show in the advisor's list.
+// A user is removed only after the master bank has answered "unknown token" (401) on two separate
+// passes; a timeout or any other error never removes anyone. Original users are never touched.
+const suspects = new Map();
+let pruning = false;
+export async function pruneDeadUsers() {
+  if (pruning) return;
+  pruning = true;
+  let removed = 0;
+  let checked = 0;
+  try {
+    const list = [...users.values()].filter((u) => !u.original);
+    for (let i = 0; i < list.length; i += 5) {
+      await Promise.all(list.slice(i, i + 5).map(async (u) => {
+        checked++;
+        try {
+          await master.me(u.token);
+          suspects.delete(u.userId);
+        } catch (e) {
+          if (e && e.status === 401) {
+            const n = (suspects.get(u.userId) || 0) + 1;
+            suspects.set(u.userId, n);
+            if (n >= 2) { removeUser(u.userId); suspects.delete(u.userId); removed++; }
+          }
+        }
+      }));
+    }
+    if (removed) log('store.pruned', { checked, removed, left: users.size });
+  } finally {
+    pruning = false;
+  }
+}
+
 export function setDisplayName(u, name) {
   if (typeof name === 'string' && name && name !== u.displayName) {
     u.displayName = name;

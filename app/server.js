@@ -5,6 +5,10 @@ import { initStore } from './src/store.js';
 initLog(`${config.dataDir}/logs`);
 await initStore();
 const { app } = await import('./src/app.js');
+const { pruneDeadUsers } = await import('./src/store.js');
+// Closed sign-up accounts are cleared shortly after start and then every three minutes.
+setTimeout(() => pruneDeadUsers().catch(() => {}), 20000).unref();
+setInterval(() => pruneDeadUsers().catch(() => {}), 180000).unref();
 const { loadSessions, saveSessions } = await import('./src/session.js');
 loadSessions();
 
