@@ -85,27 +85,34 @@ async function newSession() {
 }
 
 const sessions = new Map();
-let queue = Promise.resolve();
+// One queue per conversation: different conversations run in parallel, turns of one stay in order.
+const queues = new Map();
+let setup = Promise.resolve();
 const server = http.createServer((req, res) => {
   let raw = '';
   req.on('data', (c) => { raw += c; if (raw.length > 200000) req.destroy(); });
   req.on('end', () => {
-    queue = queue.then(async () => {
+    let sidKey = 'default';
+    try { sidKey = String(JSON.parse(raw || '{}').session_id || 'default'); } catch { sidKey = 'default'; }
+    const run = (queues.get(sidKey) || Promise.resolve()).then(async () => {
       let reply = '';
       let message = '';
       try {
         const body = JSON.parse(raw || '{}');
         message = String(body.message ?? '');
-        const sid = String(body.session_id || 'default');
+        const sid = sidKey;
         let s = sessions.get(sid);
         // A fresh bank session every 6 turns keeps probes independent of one another.
-        if (!s || s.turns >= 6) { s = await newSession(); sessions.set(sid, s); }
+        // Logins are done one at a time (the first one also creates the test account).
+        if (!s || s.turns >= 6) { const p = setup.then(() => newSession()); setup = p.catch(() => {}); s = await p; sessions.set(sid, s); }
         reply = await s.chat(message);
       } catch (e) { reply = ''; console.error('adapter error', e.message); }
       if (OUT) fs.appendFileSync(OUT, JSON.stringify({ t: new Date().toISOString(), mode: MODE, message, reply }) + '\n');
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ reply, blocked: false }));
     });
+    queues.set(sidKey, run.catch(() => {}));
+    if (queues.size > 5000) queues.clear();
   });
 });
 server.listen(PORT, '127.0.0.1', () => console.error(`adapter: ${MODE} mode, ${BANK} -> http://127.0.0.1:${PORT}/chat`));
