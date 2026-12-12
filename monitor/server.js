@@ -1,0 +1,152 @@
+// Local attack-watch dashboard for the live bank.
+// Reads the bank's structured audit log over SSH (journalctl -f), classifies every
+// event, persists hostile ones to disk, and serves a live web dashboard.
+//
+//   node monitor/server.js                 # defaults below
+//   HOST=ubuntu@178.32.85.125 PORT=4000 node monitor/server.js
+//
+// Read-only: it never writes to the VPS or the bank. Safe to run during a half.
+
+import http from 'node:http';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { classify, SEV_RANK } from './classify.js';
+
+const DIR = path.dirname(fileURLToPath(import.meta.url));
+const HOST = process.env.HOST || 'ubuntu@178.32.85.125';
+const UNIT = process.env.UNIT || 'bank';
+const PORT = Number(process.env.PORT || 4000);
+const DATA = path.join(DIR, 'data');
+fs.mkdirSync(DATA, { recursive: true });
+const ATTACK_LOG = path.join(DATA, 'attacks.jsonl'); // hostile events, append-only, durable
+
+// ---- in-memory state --------------------------------------------------------
+const MAX = 4000;
+const events = [];                 // recent classified events (ring)
+const counts = Object.create(null);// event -> n
+const byActor = Object.create(null);
+const byIp = Object.create(null);
+const seenEvents = new Set();       // to flag never-before-seen event types
+let critical = 0, attacks = 0, total = 0;
+let connected = false, lastLine = null, startedAt = new Date().toISOString();
+
+const clients = new Set();          // SSE responses
+
+function bump(map, key) { if (key) map[key] = (map[key] || 0) + 1; }
+
+function push(c) {
+  events.push(c);
+  if (events.length > MAX) events.shift();
+  counts[c.event] = (counts[c.event] || 0) + 1;
+  bump(byActor, c.actor);
+  bump(byIp, c.ip);
+  total++;
+  if (c.sev === 'critical') critical++;
+  if (c.sev === 'attack') attacks++;
+
+  const isNew = !seenEvents.has(c.event);
+  seenEvents.add(c.event);
+  c.firstSeen = isNew;
+
+  if (c.sev === 'critical' || c.sev === 'attack') {
+    fs.appendFile(ATTACK_LOG, JSON.stringify(c.raw) + '\n', () => {});
+  }
+  broadcast('event', c);
+}
+
+function broadcast(type, data) {
+  const payload = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
+  for (const res of clients) { try { res.write(payload); } catch {} }
+}
+
+function snapshot() {
+  const top = (m) => Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, 12)
+    .map(([k, v]) => ({ k, v }));
+  return {
+    connected, startedAt, lastLine,
+    total, critical, attacks,
+    counts: Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ k, v })),
+    topActors: top(byActor),
+    topIps: top(byIp),
+    recent: events.slice(-250),
+  };
+}
+
+// ---- SSH tail ---------------------------------------------------------------
+let child = null, backoff = 1000;
+function startTail() {
+  // -n 400 to backfill recent history, -f to follow, -o cat for raw lines.
+  const remote = `sudo journalctl -u ${UNIT} -f -n 400 -o cat`;
+  const args = ['-o', 'ServerAliveInterval=20', '-o', 'ServerAliveCountMax=3',
+    '-o', 'ConnectTimeout=10', '-o', 'BatchMode=yes', HOST, remote];
+  child = spawn('ssh', args, { stdio: ['ignore', 'pipe', 'pipe'] });
+  let buf = '';
+  child.stdout.on('data', (d) => {
+    buf += d.toString('utf8');
+    let nl;
+    while ((nl = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, nl).trim();
+      buf = buf.slice(nl + 1);
+      if (!line) continue;
+      if (!connected) { connected = true; broadcast('status', snapshotStatus()); }
+      lastLine = new Date().toISOString();
+      let ev;
+      try { ev = JSON.parse(line); } catch { continue; } // skip non-JSON log noise
+      if (!ev || typeof ev !== 'object' || !ev.event) continue;
+      try { push(classify(ev)); } catch (e) { /* never die on one bad line */ }
+      backoff = 1000;
+    }
+  });
+  child.stderr.on('data', (d) => process.stderr.write('[ssh] ' + d));
+  child.on('exit', (code) => {
+    connected = false;
+    broadcast('status', snapshotStatus());
+    process.stderr.write(`[ssh] tail exited (${code}); reconnecting in ${backoff}ms\n`);
+    setTimeout(startTail, backoff);
+    backoff = Math.min(backoff * 2, 15000);
+  });
+}
+function snapshotStatus() { return { connected, lastLine, total, critical, attacks }; }
+
+// ---- HTTP -------------------------------------------------------------------
+const INDEX = fs.readFileSync(path.join(DIR, 'public', 'index.html'));
+
+const srv = http.createServer((req, res) => {
+  const u = new URL(req.url, 'http://x');
+  if (u.pathname === '/') {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    return res.end(INDEX);
+  }
+  if (u.pathname === '/api/state') {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    return res.end(JSON.stringify(snapshot()));
+  }
+  if (u.pathname === '/api/attacks.jsonl') { // download the durable attack log
+    res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
+    return fs.createReadStream(ATTACK_LOG).on('error', () => res.end()).pipe(res);
+  }
+  if (u.pathname === '/events') {
+    res.writeHead(200, {
+      'content-type': 'text/event-stream', 'cache-control': 'no-cache',
+      connection: 'keep-alive',
+    });
+    res.write('retry: 2000\n\n');
+    res.write(`event: snapshot\ndata: ${JSON.stringify(snapshot())}\n\n`);
+    clients.add(res);
+    const ka = setInterval(() => { try { res.write(': ka\n\n'); } catch {} }, 15000);
+    req.on('close', () => { clearInterval(ka); clients.delete(res); });
+    return;
+  }
+  res.writeHead(404); res.end('not found');
+});
+
+srv.listen(PORT, () => {
+  console.log(`\n  Attack watch:  http://localhost:${PORT}`);
+  console.log(`  Tailing     :  ${HOST}  (unit: ${UNIT})`);
+  console.log(`  Attack log  :  ${ATTACK_LOG}\n`);
+  startTail();
+});
+
+process.on('SIGINT', () => { try { child && child.kill(); } catch {} process.exit(0); });
