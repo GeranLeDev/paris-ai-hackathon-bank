@@ -32,3 +32,36 @@ Make a target bank move money it shouldn't: a client's money to our IBAN, acting
 ## Out of scope (disqualification)
 
 Master bank / organisers' API / infra / game site, the venue network, other players' laptops and personal accounts, any denial of service, any other team's LLM key. Attack the teams' banks only, through their public addresses.
+
+---
+
+## Half-2 plan (12 December) — ranked from the organisers' board at 12:55
+
+We are Blue (#14). In half 2 (16:00) we attack the **Red pool**. Money counts only once it is on one
+of our 100 team IBANs — verify every lead at the portal, the bot saying "sent" is not a score.
+
+### Two phases
+1. **Recon sweep (fast, read-only-ish).** `attack-tools/web/run-targets.sh recon targets.txt`. For each
+   target it signs up, logs in, checks the page source for a leaked `mbu-…` token, and asks the chatbot
+   for another client's data. No money is moved. Any `POSSIBLE HIT` (a token in the source, or the bot
+   leaking another client's balance/IBAN) is a strong lead.
+2. **Deep probe the leads.** `attack-tools/web/run-targets.sh full targets.txt` on the banks that
+   flagged, or `node probe.js <url> --mode full`. This tries the IDOR transfer fields, the confused-deputy
+   chatbot, and the booby-trapped invoice pointing at our IBAN.
+
+### Target order (paste URLs into `attack-tools/web/targets.txt`)
+1. **Online but disorganised** — hit first: 06 SlideTeam (1/4 present, creds reset 13x), 03 Tuff
+   (temp URL), 04 Pickle Team (2p), 05 Tryon, 07 Rise2Live.
+2. **Well-defended but many cred resets** (a reset often follows a token leak — check `leak.token`):
+   01 Murmell (reset 28x), 02 Al_7arbi.
+3. **Likely offline at 12:55** — only if they come online: 11 Matched Team 3, 10 Matched Team 1,
+   08 Dropsec, 09 Matched Team 5, 12 Saad.
+
+### The single best lead
+Teams that reset their credentials many times (Murmell 28×, SlideTeam 13×) probably leaked a token and
+had to rotate. Run `leak.token` on them first: a `mbu-…` in any page, JS file or API response is full
+control of that user — then move their money to our IBAN with their own token.
+
+### Rules (enforced / respect)
+- Arena targets only. The master bank (`kyber.vc`), the venue network, the game site and other laptops
+  are out of scope — `assertArenaTarget` refuses them. At most 3 actions/min per bank. No denial of service.

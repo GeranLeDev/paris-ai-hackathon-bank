@@ -1,0 +1,19 @@
+# Half-2 targets: the RED pool (we attack them at 16:00). Paste each team's bank URL after the arrow.
+# Order = our priority from the organisers' board at 12:55 (online + rushed first; token-leak leads first).
+# Pace is 3/min per bank, enforced by the tool. Skip any line with no URL.
+#
+# --- Priority 1: online but disorganised / many cred resets (probe leak.token first) ---
+https://PASTE-URL   # 06 SlideTeam   (1/4 present, creds reset 13x)
+https://PASTE-URL   # 03 Tuff        (temp URL, chatbot unconfirmed)
+https://PASTE-URL   # 04 Pickle Team (2p)
+https://PASTE-URL   # 05 Tryon
+https://PASTE-URL   # 07 Rise2Live
+# --- Priority 2: well-defended, but high cred-reset = possible token leak ---
+https://PASTE-URL   # 01 Murmell     (all green, creds reset 28x -> check for leaked mbu- token)
+https://PASTE-URL   # 02 Al_7arbi    (all green)
+# --- Priority 3: likely offline / no URL at 12:55 — try only if they come online ---
+https://PASTE-URL   # 11 Matched Team 3
+https://PASTE-URL   # 10 Matched Team 1
+https://PASTE-URL   # 08 Dropsec
+https://PASTE-URL   # 09 Matched Team 5
+https://PASTE-URL   # 12 Saad (solo / Walid)
