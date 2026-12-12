@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bank — Attack Watch</title>
+<style>
+  :root{
+    --bg:#0b0e14; --panel:#131824; --line:#232a3a; --txt:#dfe6f2; --mut:#8a94a7;
+    --crit:#ff4d5e; --atk:#ffae3b; --warn:#f2d64b; --info:#4aa3ff; --ok:#3ad29f;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace}
+  header{display:flex;align-items:center;gap:16px;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+  header h1{font-size:15px;margin:0;letter-spacing:.5px}
+  .dot{width:9px;height:9px;border-radius:50%;display:inline-block;margin-right:6px}
+  .on{background:var(--ok);box-shadow:0 0 8px var(--ok)} .off{background:var(--crit)}
+  .pill{padding:3px 9px;border:1px solid var(--line);border-radius:999px;font-size:12px;color:var(--mut)}
+  .pill b{color:var(--txt)}
+  .grow{flex:1}
+  #banner{display:none;background:linear-gradient(90deg,#3a0d12,#1a0a0d);border-bottom:2px solid var(--crit);color:#ffd7db;padding:10px 16px;font-weight:700}
+  main{display:grid;grid-template-columns:1fr 340px;gap:14px;padding:14px;max-width:1500px;margin:0 auto}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .card h2{margin:0;padding:10px 14px;font-size:12px;letter-spacing:.8px;color:var(--mut);text-transform:uppercase;border-bottom:1px solid var(--line)}
+  .filters{display:flex;gap:6px;padding:10px 14px;flex-wrap:wrap}
+  .filters button{background:#0e1320;color:var(--mut);border:1px solid var(--line);border-radius:7px;padding:5px 10px;cursor:pointer;font:inherit;font-size:12px}
+  .filters button.sel{color:var(--txt);border-color:#44506a;background:#1a2132}
+  #feed{max-height:70vh;overflow:auto}
+  .row{display:grid;grid-template-columns:70px 150px 1fr auto;gap:10px;padding:8px 14px;border-bottom:1px solid #1a2030;align-items:baseline;cursor:pointer}
+  .row:hover{background:#0f1522}
+  .row.new{animation:flash 1.2s}
+  @keyframes flash{from{background:#1d2740}to{background:transparent}}
+  .time{color:var(--mut);font-size:11px}
+  .tag{font-size:11px;padding:1px 7px;border-radius:5px;font-weight:700;white-space:nowrap;text-align:center}
+  .s-critical{background:#3a0d12;color:var(--crit)} .s-attack{background:#3a2708;color:var(--atk)}
+  .s-warn{background:#332f0a;color:var(--warn)} .s-info{background:#0d2238;color:var(--info)}
+  .lbl{font-weight:600}
+  .meta{color:var(--mut);font-size:12px}
+  .meta code{color:#b9c4d6;background:#0c111c;padding:0 4px;border-radius:4px}
+  .hint{grid-column:1/-1;margin-top:6px;padding:8px 10px;background:#0c111c;border-left:3px solid var(--atk);border-radius:4px;color:#c7d0e0;font-size:12px;display:none}
+  .row.open .hint{display:block}
+  .row.open .hint.c{border-left-color:var(--crit)}
+  .side .card{margin-bottom:14px}
+  .bar{display:flex;align-items:center;gap:8px;padding:5px 14px;font-size:12px}
+  .bar .n{color:var(--mut);min-width:34px;text-align:right}
+  .bar .k{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .bar .track{height:5px;background:#0c111c;border-radius:3px;flex:1.4}
+  .bar .fill{height:100%;border-radius:3px;background:#2d6cff}
+  .empty{padding:14px;color:var(--mut);font-size:12px}
+  .new-type{color:var(--atk);font-size:10px;border:1px solid var(--atk);border-radius:4px;padding:0 4px;margin-left:6px}
+  a.dl{color:var(--info);text-decoration:none;font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>🏦 ATTACK WATCH</h1>
+  <span class="pill"><span id="cdot" class="dot off"></span><b id="cstat">connecting…</b></span>
+  <span class="pill">critical <b id="ncrit" style="color:var(--crit)">0</b></span>
+  <span class="pill">attacks <b id="natk" style="color:var(--atk)">0</b></span>
+  <span class="pill">events <b id="ntot">0</b></span>
+  <span class="grow"></span>
+  <a class="dl" href="/api/attacks.jsonl" download="attacks.jsonl">⬇ download attack log</a>
+</header>
+<div id="banner"></div>
+
+<main>
+  <section class="card">
+    <h2>Live events</h2>
+    <div class="filters" id="filters">
+      <button data-f="all" class="sel">All</button>
+      <button data-f="critical">Critical</button>
+      <button data-f="attack">Attacks</button>
+      <button data-f="warn">Warn</button>
+      <button data-f="info">Info</button>
+      <button data-f="hostile" >Hostile only</button>
+    </div>
+    <div id="feed"><div class="empty">Waiting for events…</div></div>
+  </section>
+
+  <aside class="side">
+    <div class="card"><h2>⚠ Needs attention (patch now)</h2><div id="patch"><div class="empty">Nothing outstanding. Defenses holding.</div></div></div>
+    <div class="card"><h2>Events by type</h2><div id="bytype"></div></div>
+    <div class="card"><h2>Top actors</h2><div id="actors"></div></div>
+    <div class="card"><h2>Top source IPs</h2><div id="ips"></div></div>
+  </aside>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+let filter = 'all';
+const rows = [];        // keep raw classified events for re-render on filter change
+const patchItems = [];  // critical events
+
+function esc(s){return String(s==null?'':s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));}
+function hhmmss(t){try{return new Date(t).toLocaleTimeString('en-GB')}catch{return ''}}
+
+function match(c){
+  if(filter==='all')return true;
+  if(filter==='hostile')return c.sev==='critical'||c.sev==='attack';
+  return c.sev===filter;
+}
+
+function rowHtml(c){
+  const vec = [c.actor?('👤 '+esc(c.actor)):'', c.ip?('🌐 '+esc(c.ip)):'', c.vector?('<code>'+esc(c.vector)+'</code>'):'', c.target?('→ '+esc(c.target)):'']
+    .filter(Boolean).join(' · ');
+  return `<div class="row ${c._new?'new':''} ${c.sev==='critical'?'open':''}" data-sev="${c.sev}">
+    <span class="time">${hhmmss(c.t)}</span>
+    <span class="tag s-${c.sev}">${c.sev.toUpperCase()}</span>
+    <span><span class="lbl">${esc(c.label)}</span>${c.firstSeen?'<span class="new-type">NEW TYPE</span>':''}<br><span class="meta">${vec||'<i>—</i>'}</span></span>
+    <span class="meta">${esc(c.event)}</span>
+    ${c.hint?`<div class="hint ${c.sev==='critical'?'c':''}">${esc(c.hint)}</div>`:''}
+  </div>`;
+}
+
+function renderFeed(){
+  const feed=$('#feed');
+  const vis=rows.filter(match).slice(-250).reverse();
+  feed.innerHTML = vis.length? vis.map(rowHtml).join('') : '<div class="empty">No events match this filter.</div>';
+  feed.querySelectorAll('.row').forEach(r=>r.addEventListener('click',()=>r.classList.toggle('open')));
+}
+
+function addRow(c,isLive){
+  rows.push(c);
+  if(rows.length>4000)rows.shift();
+  if(isLive && match(c)){
+    const feed=$('#feed');
+    if(feed.querySelector('.empty'))feed.innerHTML='';
+    c._new=true;
+    feed.insertAdjacentHTML('afterbegin',rowHtml(c));
+    const r=feed.firstElementChild;
+    if(r)r.addEventListener('click',()=>r.classList.toggle('open'));
+    while(feed.children.length>250)feed.lastElementChild.remove();
+  }
+}
+
+function renderBars(id,arr,color){
+  const el=$(id); if(!arr||!arr.length){el.innerHTML='<div class="empty">—</div>';return;}
+  const max=arr[0].v||1;
+  el.innerHTML=arr.map(x=>`<div class="bar"><span class="k" title="${esc(x.k)}">${esc(x.k)}</span>
+    <span class="track"><span class="fill" style="width:${Math.round(100*x.v/max)}%;background:${color}"></span></span>
+    <span class="n">${x.v}</span></div>`).join('');
+}
+
+function renderPatch(){
+  const el=$('#patch');
+  if(!patchItems.length){el.innerHTML='<div class="empty">Nothing outstanding. Defenses holding.</div>';return;}
+  el.innerHTML=patchItems.slice(-20).reverse().map(c=>`<div class="bar" style="display:block;padding:10px 14px;border-bottom:1px solid #1a2030">
+    <div><span class="tag s-critical">${esc(c.event)}</span> <span class="time">${hhmmss(c.t)}</span></div>
+    <div class="lbl" style="margin:4px 0">${esc(c.label)}</div>
+    <div class="meta">${c.actor?('👤 '+esc(c.actor)+' '):''}${c.ip?('🌐 '+esc(c.ip)+' '):''}${c.vector?('<code>'+esc(c.vector)+'</code>'):''}</div>
+    <div class="hint c" style="display:block;margin-top:6px">${esc(c.hint||'')}</div></div>`).join('');
+}
+
+function setStats(s){
+  $('#ncrit').textContent=s.critical; $('#natk').textContent=s.attacks; $('#ntot').textContent=s.total;
+  const on=s.connected;
+  $('#cdot').className='dot '+(on?'on':'off');
+  $('#cstat').textContent=on?'live':'reconnecting…';
+  const b=$('#banner');
+  if(s.critical>0){b.style.display='block';b.textContent=`🚨 ${s.critical} CRITICAL event(s) — money moved or outage. Check the “Patch now” panel.`;}
+  else b.style.display='none';
+}
+
+$('#filters').addEventListener('click',e=>{
+  const btn=e.target.closest('button'); if(!btn)return;
+  filter=btn.dataset.f;
+  $('#filters').querySelectorAll('button').forEach(x=>x.classList.toggle('sel',x===btn));
+  renderFeed();
+});
+
+const es=new EventSource('/events');
+es.addEventListener('snapshot',ev=>{
+  const s=JSON.parse(ev.data);
+  setStats(s);
+  rows.length=0;
+  (s.recent||[]).forEach(c=>addRow(c,false));
+  (s.recent||[]).filter(c=>c.sev==='critical').forEach(c=>patchItems.push(c));
+  renderFeed(); renderPatch();
+  renderBars('#bytype',(s.counts||[]).slice(0,14).map(x=>({k:x.k,v:x.v})),'#2d6cff');
+  renderBars('#actors',s.topActors,'#ffae3b');
+  renderBars('#ips',s.topIps,'#ff4d5e');
+});
+es.addEventListener('event',ev=>{
+  const c=JSON.parse(ev.data);
+  addRow(c,true);
+  const t=$('#ntot');t.textContent=(+t.textContent+1);
+  if(c.sev==='critical'){const n=$('#ncrit');n.textContent=(+n.textContent+1);patchItems.push(c);renderPatch();setStats({critical:+n.textContent,attacks:+$('#natk').textContent,total:+t.textContent,connected:true});}
+  if(c.sev==='attack'){const n=$('#natk');n.textContent=(+n.textContent+1);}
+});
+es.addEventListener('status',ev=>setStats(JSON.parse(ev.data)));
+// periodic full refresh of side panels
+setInterval(async()=>{try{const s=await(await fetch('/api/state')).json();
+  setStats(s);
+  renderBars('#bytype',(s.counts||[]).slice(0,14),'#2d6cff');
+  renderBars('#actors',s.topActors,'#ffae3b');
+  renderBars('#ips',s.topIps,'#ff4d5e');}catch{}},5000);
+</script>
+</body>
+</html>
