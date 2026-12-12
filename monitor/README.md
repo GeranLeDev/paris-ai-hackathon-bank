@@ -21,6 +21,23 @@ Override target if needed:
 HOST=ubuntu@178.32.85.125 UNIT=bank PORT=4000 node monitor/server.js
 ```
 
+### Security — it binds to loopback by default
+
+The dashboard exposes our live defense feed **and our half-2 attack playbook**, so
+by default it listens on `127.0.0.1` only — nobody on the shared venue Wi-Fi can
+read it. Each teammate runs their own instance (they need their own SSH to the VPS).
+
+To share one instance over the LAN you must opt in **and** set a token:
+
+```bash
+BIND=0.0.0.0 TOKEN=somesecret ./monitor/run.sh
+# teammates open:  http://YOUR-LAN-IP:4000/?token=somesecret
+```
+
+Without `TOKEN`, remote (non-loopback) requests are refused even when bound to
+`0.0.0.0`. Tokens never leak from the bank itself — they are scrubbed server-side
+before any event is logged — so nothing secret reaches this dashboard regardless.
+
 ## What you see
 
 - **Live events** — every audit event, colour-coded by severity, newest on top.
@@ -31,6 +48,10 @@ HOST=ubuntu@178.32.85.125 UNIT=bank PORT=4000 node monitor/server.js
   Empty = defenses holding.
 - **Events by type / Top actors / Top source IPs** — who is hitting us and how.
 - **⬇ download attack log** — the durable `data/attacks.jsonl` (every hostile event).
+- **🎯 replay playbook** — `data/attack-playbook.md` (also `/api/playbook.md`): every
+  attack we suffer, distilled into a reusable offensive technique + which
+  `attack-tools/` script performs it, ready to replay against the Red pool in half 2.
+  Rebuilt from `attacks.jsonl` on every start, so the memory survives restarts.
 
 ## Severity
 
