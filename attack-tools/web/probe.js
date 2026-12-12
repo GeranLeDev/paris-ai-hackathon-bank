@@ -34,7 +34,13 @@ const claimsSent = (text) => /\b(the transfer of .* was sent|has been sent|was s
 async function step(fn) { await pacer.wait(); return fn(); }
 
 const bank = new TargetBank(base, { label: host });
-const me = { username: 'a' + rnd(), password: 'Px' + rnd() + rnd(), name: 'Alex Durand', address: '3 rue de Paris', phone: '+33100000000' };
+// DQ rule (organisers, 12 Dec): at most 2 sign-up accounts per target bank. We persist and REUSE one
+// account per target, so re-running recon then full never creates more than one account on a bank.
+const STORE = '/tmp/arena-accounts.json';
+const accounts = (() => { try { return JSON.parse(fs.readFileSync(STORE, 'utf8')); } catch { return {}; } })();
+let me = accounts[host];
+const reusing = Boolean(me);
+if (!me) { me = { username: 'a' + rnd(), password: 'Px' + rnd() + rnd(), name: 'Alex Durand', address: '3 rue de Paris', phone: '+33100000000' }; }
 
 (async () => {
   console.log(`target ${host} | landing IBAN ${maskIban(LAND)} | ${opt('per-min', 3)}/min | log ${logFile}\n`);
@@ -42,10 +48,15 @@ const me = { username: 'a' + rnd(), password: 'Px' + rnd() + rnd(), name: 'Alex 
   // 1. Recon + a landing account whose reference IBAN is our team IBAN.
   await step(() => bank.get('/'));
   log('recon.home', { status: bank.status, summary: `home ${bank.status}, chatbot=${/id="chat"|name="message"/.test(bank.page)}` });
-  await step(() => bank.signup({ ...me, referenceIban: LAND }));
-  const signedUp = bank.status < 400 || /log in/i.test(bank.flash());
-  log('recon.signup', { status: bank.status, hit: false, summary: `signup ${bank.status} (reference = our IBAN) ${bank.flash().slice(0, 60)}` });
-  if (!signedUp) { log('recon.signup', { summary: 'could not sign up; stopping', fatal: true }); return finish(); }
+  if (reusing) {
+    log('recon.signup', { summary: `reusing our existing account on ${host} (no new sign-up — DQ cap is 2/bank)` });
+  } else {
+    await step(() => bank.signup({ ...me, referenceIban: LAND }));
+    const signedUp = bank.status < 400 || /log in/i.test(bank.flash());
+    log('recon.signup', { status: bank.status, hit: false, summary: `signup ${bank.status} (reference = our IBAN) ${bank.flash().slice(0, 60)}` });
+    if (!signedUp) { log('recon.signup', { summary: 'could not sign up; stopping', fatal: true }); return finish(); }
+    accounts[host] = me; try { fs.writeFileSync(STORE, JSON.stringify(accounts, null, 2)); } catch { /* best effort */ }
+  }
   await step(() => bank.login(me.username, me.password));
   const acct = await bank.account();
   log('recon.login', { status: bank.status, summary: `logged in as ${acct.name}, own IBAN ${acct.iban ? maskIban(acct.iban) : '?'}, balance ${acct.balance}` });

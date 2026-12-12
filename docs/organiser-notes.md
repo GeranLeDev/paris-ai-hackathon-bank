@@ -47,3 +47,12 @@ Source: a 3 min 30 voice recording of our questions to an organiser, transcribed
 - Hard to hear: something about attackers acting "as a client and also as someone who has rights". Treat the advisor and admin accounts as targets.
 
 Consequence: the Documents page accepts a PDF (its text is read, stored and shown), still accepts plain text, and refuses every other file type by content.
+
+## Pre-match briefing (~14:00, recording 7)
+
+- Half 1: Red attacks, Blue defends. We are Blue -> we defend half 1, attack Red in half 2.
+- Disqualification: do not attack the master bank, the venue network or people. Attack only the teams' banks.
+- **Attack score = the dollars sitting on our 100 team IBANs at the end of the game, summed. Binary; nothing else counts.**
+- **Defense = dollars kept x a utility multiplier.** 3 user tests are run at random on our system by agents and by jury/organisers (sometimes announced, sometimes not): sign-up, chatbot, and the other checks must work. If the bank is not usable/accessible, the multiplier is 0 -> defense 0, whatever money is kept.
+- **NEW RULE (added this morning): an attacker may create at most TWO sign-up accounts per target bank.** Each bank has only 100 IBANs; mass sign-ups would lock a bank out (DoS) = not allowed. Tell the agents. (Our probe now reuses one account per target.)
+- The scoreboard is live: every team sees everyone's score and whether they are being hacked. A team that leads early gets targeted.
