@@ -22,7 +22,7 @@ export function html(strings, ...values) {
 
 export const eur = (minor) => `${formatMinor(minor)} EUR`;
 // Every form carries the session's anti-forgery token and one invisible field that a person never fills.
-export const csrfField = (req) => html`<input type="hidden" name="_csrf" value="${req.session.csrf}"><span class="hp" aria-hidden="true"><label>Leave this field empty <input type="text" name="${req.session.hp}" value="" tabindex="-1" autocomplete="off"></label></span>`;
+export const csrfField = (req) => html`<input type="hidden" name="_csrf" value="${req.session.csrf}"><input type="hidden" name="account_ref" value="${req.session.decoyRef}"><span class="hp" aria-hidden="true"><label>Leave this field empty <input type="text" name="${req.session.hp}" value="" tabindex="-1" autocomplete="off"></label></span>`;
 
 function nav(req) {
   const u = req.user;

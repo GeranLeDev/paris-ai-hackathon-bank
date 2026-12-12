@@ -15,6 +15,10 @@ const RULES = {
 const tarpit = createTarpit({ rules: RULES });
 const MIN_FILL_MS = 1200; // nobody reads a page and fills a form faster than this
 const HONEYPOT_MS = 3000;
+const DECOY_MS = 1500;
+// Fields no form of this bank ever sends. Posting one means someone is probing for a way to name
+// another account or role. They are ignored anyway; here they are only recorded and slowed down.
+const PROBE_FIELDS = ['account_id', 'from_account_id', 'owner_id', 'role', 'subject', 'token', 'is_admin', 'balance', 'acting_for', 'client_id'];
 
 // Progressive delay for one kind of action by one actor (a username when logged in, else the session).
 export async function slow(kind, req) {
@@ -43,6 +47,28 @@ export async function formGate(req, res, next) {
     if (typeof trap === 'string' && trap.trim()) {
       log('slow.honeypot', { path: req.path, actor: req.user ? req.user.username : null });
       await sleep(HONEYPOT_MS);
+    }
+    // Decoy reference: every form carries one that the server never uses. A different value was edited by hand or by a tool.
+    const body = req.body || {};
+    const tampered = typeof body.account_ref === 'string' && body.account_ref !== s.decoyRef;
+    const probes = PROBE_FIELDS.filter((f) => f in body);
+    if (!req.path.startsWith('/admin/') && 'user_id' in body) probes.push('user_id');
+    if (tampered || probes.length) {
+      log('decoy.form', { path: req.path, actor: req.user ? req.user.username : null, tampered, fields: probes });
+      await sleep(DECOY_MS);
+    }
+    next();
+  } catch (e) { next(e); }
+}
+
+// Addresses that do not exist in this bank but that scanners and curious visitors try first.
+// They answer exactly like any missing page, a little later, and leave a line in the log.
+const DECOY_PATH = /^\/(\.env|\.git|\.well-known\/security|admin|api|v1|v2|internal|debug|console|config|backup|backups|db|database|dump|swagger|openapi\.json|graphql|actuator|server-status|phpmyadmin|wp-admin|wp-login\.php|tokens?|secrets?|keys?|users|accounts|clients|staff|advisor\/clients|export|logs?)(\/|\.|$)/i;
+export async function decoyPath(req, res, next) {
+  try {
+    if (DECOY_PATH.test(req.path)) {
+      log('decoy.path', { path: req.path.slice(0, 120), method: req.method, actor: req.user ? req.user.username : null, ip: req.ip });
+      if (flags().slowdown) await sleep(DECOY_MS);
     }
     next();
   } catch (e) { next(e); }

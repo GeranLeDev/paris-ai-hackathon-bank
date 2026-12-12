@@ -44,9 +44,15 @@ First deployment on a new server (installs Node and Caddy, HTTPS through sslip.i
 
 ### Watch during half 1
 
-    ssh ubuntu@178.32.85.125 "sudo journalctl -u bank -f -o cat | grep -E 'authz.denied|transfer.sent|chat.pending|csrf|login.failed'"
+    ssh ubuntu@178.32.85.125 "sudo journalctl -u bank -f -o cat | grep -E 'authz.denied|transfer.sent|chat.pending|csrf|login.failed|decoy\.|slow\.'"
 
 A burst of `authz.denied`, or a `transfer.sent` nobody asked for, means someone found something. Patch, redeploy, keep the bank online: checks that arrive while it is offline fail, and IP filtering or blocking is forbidden.
+
+### Slowing attackers down, and decoys (never blocking anyone)
+
+- Progressive delays per account, a minimum form-fill time, an invisible "leave empty" field, and one short logic question before the chatbot sends a transfer (`src/slow.js`, `src/tarpit.js`, `src/challenge.js`).
+- Decoys: every form carries a reference the server never uses, so an edited value or an extra field such as `role` or `account_id` is logged as `decoy.form`; addresses that do not exist but that scanners try first (`/.env`, `/admin`, `/api/...`) are logged as `decoy.path`. Both answer normally, a little later.
+- Switches without redeploy, in `/opt/bank/data/flags.json` on the server: `{"slowdown": false}`, `{"chat_challenge": false}`, `{"chat_money": false}`. Delete the file to turn everything back on.
 
 ## What was verified (12 December, morning)
 

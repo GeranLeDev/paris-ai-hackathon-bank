@@ -15,7 +15,7 @@ import { extractInvoice } from './invoice.js';
 import { formatIban, isValidIban, normalizeIban, parseAmountMinor, formatMinor } from './iban.js';
 import { chatBox, csrfField, eur, html, page } from './views.js';
 import { log } from './log.js';
-import { formGate, slow } from './slow.js';
+import { decoyPath, formGate, slow } from './slow.js';
 
 export const app = express();
 app.disable('x-powered-by');
@@ -563,6 +563,7 @@ app.post('/admin/users/close', admin, adminSoft(async (req, res) => {
 }));
 
 // ---------- errors ----------
+app.use(decoyPath); // only reached by addresses no real page answered
 app.use((req, res) => res.fail(404, 'Not found', 'This page does not exist.'));
 // eslint-disable-next-line no-unused-vars
 app.use((err, req, res, next) => {
