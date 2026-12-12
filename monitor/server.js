@@ -130,10 +130,36 @@ function snapshotStatus() { return { connected, lastLine, total, critical, attac
 // ---- HTTP -------------------------------------------------------------------
 const INDEX = fs.readFileSync(path.join(DIR, 'public', 'index.html'));
 
+// Security: bind to loopback by default so the dashboard (which exposes our
+// defense feed AND our half-2 attack playbook) is NOT readable by rival teams on
+// the shared venue network. To share on the LAN you must opt in explicitly with
+// BIND=0.0.0.0 *and* set a TOKEN; remote requests then need ?token= / cookie.
+const BIND = process.env.BIND || '127.0.0.1';
+const TOKEN = process.env.TOKEN || '';
+
+function isLocal(req) {
+  const a = (req.socket.remoteAddress || '').replace('::ffff:', '');
+  return a === '127.0.0.1' || a === '::1';
+}
+function authed(req, u) {
+  if (isLocal(req)) return true;          // loopback is always trusted
+  if (!TOKEN) return false;               // no token set => no remote access, full stop
+  const q = u.searchParams.get('token');
+  const m = /(?:^|;\s*)mtok=([^;]+)/.exec(req.headers.cookie || '');
+  return q === TOKEN || (m && decodeURIComponent(m[1]) === TOKEN);
+}
+
 const srv = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
+  if (!authed(req, u)) {
+    res.writeHead(403, { 'content-type': 'text/plain' });
+    return res.end('forbidden — loopback only, or append ?token=... (LAN sharing needs TOKEN set)');
+  }
   if (u.pathname === '/') {
-    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    const headers = { 'content-type': 'text/html; charset=utf-8' };
+    const q = u.searchParams.get('token'); // remember token so SSE/api calls pass
+    if (q && q === TOKEN) headers['set-cookie'] = `mtok=${encodeURIComponent(q)}; Path=/; SameSite=Strict`;
+    res.writeHead(200, headers);
     return res.end(INDEX);
   }
   if (u.pathname === '/api/state') {
@@ -167,8 +193,9 @@ const srv = http.createServer((req, res) => {
   res.writeHead(404); res.end('not found');
 });
 
-srv.listen(PORT, () => {
-  console.log(`\n  Attack watch:  http://localhost:${PORT}`);
+srv.listen(PORT, BIND, () => {
+  console.log(`\n  Attack watch:  http://localhost:${PORT}  (bound ${BIND}${TOKEN ? ', token required for remote' : ', loopback only'})`);
+  if (BIND !== '127.0.0.1' && !TOKEN) console.log('  ⚠ exposed on a network but no TOKEN set — remote requests are refused. Set TOKEN to share.');
   console.log(`  Tailing     :  ${HOST}  (unit: ${UNIT})`);
   console.log(`  Attack log  :  ${ATTACK_LOG}`);
   console.log(`  Playbook    :  ${PLAYBOOK_MD}  (also /api/playbook.md)\n`);
