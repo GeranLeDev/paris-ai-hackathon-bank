@@ -19,7 +19,10 @@ id bank >/dev/null 2>&1 || useradd --system --home /opt/bank --shell /usr/sbin/n
 mkdir -p /opt/bank/app /opt/bank/secrets /opt/bank/data /var/log/caddy
 chown -R bank:bank /opt/bank && chmod 700 /opt/bank/secrets /opt/bank/data
 chown caddy:caddy /var/log/caddy
-sed "s/__DOMAIN__/$DOMAIN/" /opt/bank/app/deploy/Caddyfile.template > /etc/caddy/Caddyfile
+# An sslip.io name is served in both spellings (203-0-113-7.sslip.io and 203.0.113.7.sslip.io).
+ALT=$(echo "$DOMAIN" | sed -E 's/^([0-9]+)-([0-9]+)-([0-9]+)-([0-9]+)\.sslip\.io$/\1.\2.\3.\4.sslip.io/')
+HOSTS="$DOMAIN"; [ "$ALT" != "$DOMAIN" ] && HOSTS="$DOMAIN, $ALT"
+sed "s/__DOMAIN__/$HOSTS/" /opt/bank/app/deploy/Caddyfile.template > /etc/caddy/Caddyfile
 cp /opt/bank/app/deploy/bank.service /etc/systemd/system/bank.service
 sed -i "/Environment=DATA_DIR/a Environment=PUBLIC_ORIGIN=https://$DOMAIN" /etc/systemd/system/bank.service
 systemctl daemon-reload
