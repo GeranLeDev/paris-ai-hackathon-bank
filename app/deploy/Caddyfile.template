@@ -1,0 +1,20 @@
+# Rendered by setup.sh: __DOMAIN__ is replaced by the public host name.
+__DOMAIN__ {
+	encode gzip
+	request_body {
+		max_size 4MB
+	}
+	reverse_proxy 127.0.0.1:3000 {
+		# Keep requests waiting (instead of failing) while the app restarts during a redeploy.
+		lb_try_duration 20s
+		lb_try_interval 250ms
+		transport http {
+			response_header_timeout 70s
+		}
+	}
+	log {
+		output file /var/log/caddy/bank-access.log {
+			roll_size 50MiB
+		}
+	}
+}

@@ -1,0 +1,20 @@
+import { config } from './src/config.js';
+import { initLog, log } from './src/log.js';
+import { initStore } from './src/store.js';
+
+initLog(`${config.dataDir}/logs`);
+await initStore();
+const { app } = await import('./src/app.js');
+const { loadSessions, saveSessions } = await import('./src/session.js');
+loadSessions();
+
+const server = app.listen(config.port, process.env.HOST || '127.0.0.1', () => {
+  log('server.listening', { port: config.port, prod: config.prod, llm: Boolean(config.llm.apiKey), model: config.llm.model });
+});
+server.requestTimeout = 70000;
+server.keepAliveTimeout = 130000; // longer than the reverse proxy's idle time
+server.headersTimeout = 131000;
+
+process.on('unhandledRejection', (e) => log('server.unhandled', { err: String(e && e.message) }));
+process.on('uncaughtException', (e) => log('server.uncaught', { err: String(e && e.message) }));
+for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { saveSessions(); server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 3000).unref(); });

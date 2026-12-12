@@ -1,0 +1,27 @@
+[Unit]
+Description=Team 14 bank
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=bank
+Group=bank
+WorkingDirectory=/opt/bank/app
+Environment=NODE_ENV=production
+Environment=PORT=3000
+Environment=HOST=127.0.0.1
+Environment=UV_THREADPOOL_SIZE=16
+Environment=SECRETS_DIR=/opt/bank/secrets
+Environment=DATA_DIR=/opt/bank/data
+ExecStart=/usr/bin/node server.js
+Restart=always
+RestartSec=1
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/bank/data
+MemoryMax=1500M
+
+[Install]
+WantedBy=multi-user.target

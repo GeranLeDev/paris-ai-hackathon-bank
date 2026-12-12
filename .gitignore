@@ -1,0 +1,8 @@
+secrets/
+.env
+.env.*
+node_modules/
+data/
+*.log
+__pycache__/
+.DS_Store

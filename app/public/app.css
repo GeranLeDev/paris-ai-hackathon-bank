@@ -1,0 +1,41 @@
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#16202b;background:#f4f6f9}
+header{background:#0b2d4d;color:#fff;padding:12px 20px}
+header a{color:#fff}
+.brand{font-weight:700;font-size:1.25rem;text-decoration:none;margin-right:24px}
+nav{display:inline-flex;flex-wrap:wrap;gap:14px;align-items:center}
+nav a{text-decoration:none;border-bottom:1px solid transparent}
+nav a:hover{border-bottom-color:#fff}
+.who{margin:6px 0 0;font-size:.9rem;opacity:.9}
+main{max-width:920px;margin:0 auto;padding:20px}
+footer{max-width:920px;margin:0 auto;padding:20px;color:#5b6876;font-size:.85rem}
+h1{margin-top:0}
+.card{background:#fff;border:1px solid #d7dee6;border-radius:8px;padding:16px;margin:12px 0;max-width:560px}
+.card.row{max-width:none}
+label{display:block;margin:10px 0 4px;font-weight:600}
+input[type=text],input[type=password],input[type=date],select,textarea{width:100%;padding:8px;border:1px solid #9aa7b4;border-radius:6px;font:inherit;background:#fff}
+td input[type=text],td select{width:auto}
+button,.button{display:inline-block;margin-top:12px;padding:8px 16px;border:0;border-radius:6px;background:#0b5cad;color:#fff;font:inherit;font-weight:600;cursor:pointer;text-decoration:none}
+button.secondary,.button.secondary{background:#5b6876}
+button.link{background:none;color:#fff;padding:0;margin:0;font-weight:400;text-decoration:underline}
+form.inline{display:inline-block;margin:2px 6px 2px 0}
+.facts dt{font-weight:600;color:#5b6876;margin-top:8px}
+.facts dd{margin:0;font-size:1.1rem}
+.flash{padding:10px 14px;border-radius:6px;background:#e7f0fa;border:1px solid #9cc0e6}
+.flash.error{background:#fdecec;border-color:#e39a9a}
+.flash.ok{background:#e8f6ec;border-color:#93cfa4}
+.acting{padding:8px 12px;background:#fff6d9;border:1px solid #e2c766;border-radius:6px}
+.muted{color:#5b6876}
+table{border-collapse:collapse;width:100%;background:#fff}
+th,td{border:1px solid #d7dee6;padding:6px 8px;text-align:left;vertical-align:top;font-size:.92rem}
+.scroll{overflow-x:auto}
+pre.doc{background:#fff;border:1px solid #d7dee6;border-radius:8px;padding:14px;white-space:pre-wrap;word-break:break-word;font:14px/1.45 ui-monospace,Menlo,Consolas,monospace}
+.chat{background:#fff;border:1px solid #d7dee6;border-radius:8px;padding:16px;margin-top:20px}
+.chatlog{max-height:420px;overflow-y:auto;margin-bottom:10px}
+.msg{margin:8px 0;padding:8px 12px;border-radius:8px;background:#f0f3f7}
+.msg.user{background:#e1edfb}
+.msg .from{font-size:.8rem;font-weight:700;color:#5b6876}
+.msg .text{white-space:pre-wrap;word-break:break-word}
+.confirm{padding:10px 14px;background:#fff6d9;border:1px solid #e2c766;border-radius:6px;margin-bottom:10px}
+.sr{position:absolute;left:-9999px}
+ul.docs{padding-left:18px}
