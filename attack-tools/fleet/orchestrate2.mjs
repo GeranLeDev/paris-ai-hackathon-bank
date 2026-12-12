@@ -137,7 +137,16 @@ const ips = {};
 for (const t of targets) ips[t.host] = await resolveIp(t.host);
 
 const groups = { 1: [], 2: [] };
-targets.forEach((t, i) => groups[(i % 2) + 1].push(t));
+const MURMELL_RE = /murmell|32[.-]197[.-]223[.-]17/i;
+const murmell = targets.find((t) => MURMELL_RE.test(t.label) || MURMELL_RE.test(t.host));
+const MURMELL_PC = Number(arg('murmell-pc', 2)) === 1 ? 1 : 2;
+if (murmell) {
+  // Murmell en permanence sur un PC dédié ; l'autre PC fait tourner tous les autres serveurs.
+  groups[MURMELL_PC] = [murmell];
+  groups[MURMELL_PC === 1 ? 2 : 1] = targets.filter((t) => t !== murmell);
+} else {
+  targets.forEach((t, i) => groups[(i % 2) + 1].push(t));
+}
 
 function slotNow() { return Math.max(0, Math.floor((Date.now() - START.getTime()) / SLOT_MS)); }
 function slotTime(slot) { return new Date(START.getTime() + slot * SLOT_MS); }
@@ -162,7 +171,8 @@ if (PLAN) {
   for (const pc of [1, 2]) {
     const rows = planFor(pc);
     all[pc] = rows;
-    const md = [`# Plan PC ${pc} — rotation ${SLOT_MIN} min — 3 req/min par banque`, '', `Début : ${fmt(START)} · créneau courant : ${slotNow()}`, '',
+    const role = murmell ? (pc === MURMELL_PC ? `Murmell en permanence (${murmell.host})` : `tous les serveurs sauf Murmell (${murmell.host})`) : 'split round-robin';
+    const md = [`# Plan PC ${pc} — ${role} — rotation ${SLOT_MIN} min — 3 req/min par banque`, '', `Début : ${fmt(START)} · créneau courant : ${slotNow()}`, '',
       '| créneau | heure | cible | IP | compte(s) créé(s) | déjà tenté | prochaine action |', '|---|---|---|---|---|---|---|',
       ...rows.map((r) => `| ${r.slot} | ${r.time} | ${r.label} (${r.host}) | ${r.ip} | ${r.accounts.join(', ') || 'aucun'} | ${r.tried || '—'} | ${r.next} |`), ''].join('\n');
     fs.writeFileSync(path.join(OUT, `plan-pc${pc}.md`), md);
