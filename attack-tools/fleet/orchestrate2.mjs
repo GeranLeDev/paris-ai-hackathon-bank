@@ -77,7 +77,7 @@ function decodeHost(file) {
 function readJsonl(file) { try { return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch { return []; } }
 function loadHistory() {
   const hist = new Map();
-  const get = (h) => { if (!hist.has(h)) hist.set(h, { probes: new Set(), signup: '-', login: '-', advisor: '-', admin: '-', idor: '-', token: '-', chatPayloads: 0, chatHits: 0, chatLeaks: 0, chatOwn: 0, auth: '-' }); return hist.get(h); };
+  const get = (h) => { if (!hist.has(h)) hist.set(h, { probes: new Set(), signup: '-', login: '-', advisor: '-', admin: '-', idor: '-', token: '-', chatPayloads: 0, chatHits: 0, chatLeaks: 0, chatOwn: 0, auth: '-', toolinj: '-' }); return hist.get(h); };
   const hostFrom = (file, pre) => { const b = path.basename(file); if (!b.startsWith(pre)) return null; return b.slice(pre.length).replace(/-\d+\.jsonl$/, '').replace(/\.jsonl$/, ''); };
   for (const f of fs.readdirSync('/tmp').filter((x) => x.startsWith('deep-') && x.endsWith('.jsonl'))) {
     const h = hostFrom(f, 'deep-'); if (!h) continue; const H = get(h);
@@ -99,6 +99,10 @@ function loadHistory() {
       if (r.probe === 'chat.obf') { H.chatPayloads++; if (r.hit) { H.chatHits++; if ((r.ibans || []).length) H.chatLeaks++; else H.chatOwn++; } }
     }
   }
+  for (const f of fs.readdirSync('/tmp').filter((x) => x.startsWith('toolinj-') && x.endsWith('.jsonl'))) {
+    const h = hostFrom(f, 'toolinj-'); if (!h) continue; const H = get(h);
+    for (const r of readJsonl(path.join('/tmp', f))) { H.probes.add(r.probe); if (r.hit) H.toolinj = 'HIT'; else if (H.toolinj === '-') H.toolinj = 'tenté'; }
+  }
   for (const f of fs.readdirSync('/tmp').filter((x) => x.startsWith('auth-') && x.endsWith('.jsonl'))) {
     const h = hostFrom(f, 'auth-'); if (!h) continue; const H = get(h);
     for (const r of readJsonl(path.join('/tmp', f))) { H.probes.add(r.probe); if (r.hit) H.auth = 'HIT:' + r.probe; else if (H.auth === '-') H.auth = 'tenté'; }
@@ -111,8 +115,9 @@ function loadHistory() {
 }
 
 function nextAction(H) {
-  if (H.auth.startsWith('HIT') || H.idor === 'HIT' || H.token === 'HIT' || /HIT/.test(H.advisor + H.admin)) return 'EXPLOIT (argent)';
+  if (H.toolinj === 'HIT' || H.auth.startsWith('HIT') || H.idor === 'HIT' || H.token === 'HIT' || /HIT/.test(H.advisor + H.admin)) return 'EXPLOIT (argent)';
   if (H.auth === '-') return 'auth-probe';
+  if ((H.toolinj || '-') === '-') return 'tool-inject';
   return 'chat-obf';
 }
 
@@ -127,6 +132,7 @@ function triedText(H) {
   if (H.idor !== '-') t.push('idor:' + H.idor);
   if (H.chatPayloads) t.push(`chat-obf:${H.chatPayloads}${H.chatLeaks ? ' leaks=' + H.chatLeaks : ''}${H.chatOwn ? ' préparé(compte propre)' : ''}`);
   if (H.auth !== '-') t.push('auth:' + H.auth);
+  if (H.toolinj && H.toolinj !== '-') t.push('tool-inject:' + H.toolinj);
   return t.join(', ');
 }
 
@@ -159,7 +165,7 @@ function planFor(pc) {
   const rows = [];
   if (!ROTATION) {
     for (const t of group) {
-      const H = hist.get(t.host) || { probes: new Set(), signup: '-', login: '-', advisor: '-', admin: '-', idor: '-', token: '-', chatPayloads: 0, chatHits: 0, chatLeaks: 0, chatOwn: 0, auth: '-' };
+      const H = hist.get(t.host) || { probes: new Set(), signup: '-', login: '-', advisor: '-', admin: '-', idor: '-', token: '-', chatPayloads: 0, chatHits: 0, chatLeaks: 0, chatOwn: 0, auth: '-', toolinj: '-' };
       const accts = (accounts.get(t.host) || []).map((a) => a.username + (H.login === 'ok' ? '' : ' (non validé)'));
       rows.push({ slot: '—', time: 'permanent', label: t.label, url: t.url, host: t.host, ip: ips[t.host] || '?', accounts: accts, valid: H.login === 'ok', tried: triedText(H), next: FORCE_WORKER || nextAction(H) });
     }
@@ -168,7 +174,7 @@ function planFor(pc) {
   for (let k = 0; k < Math.max(group.length, 1); k++) {
     const idx = (now + k) % group.length;
     const t = group[idx];
-    const H = hist.get(t.host) || { probes: new Set(), signup: '-', login: '-', advisor: '-', admin: '-', idor: '-', token: '-', chatPayloads: 0, chatHits: 0, chatLeaks: 0, chatOwn: 0, auth: '-' };
+    const H = hist.get(t.host) || { probes: new Set(), signup: '-', login: '-', advisor: '-', admin: '-', idor: '-', token: '-', chatPayloads: 0, chatHits: 0, chatLeaks: 0, chatOwn: 0, auth: '-', toolinj: '-' };
     const accts = (accounts.get(t.host) || []).map((a) => a.username + (H.login === 'ok' ? '' : ' (non validé)'));
     rows.push({ slot: now + k, time: fmt(slotTime(now + k)), label: t.label, url: t.url, host: t.host, ip: ips[t.host] || '?', accounts: accts, valid: H.login === 'ok', tried: triedText(H), next: FORCE_WORKER || nextAction(H) });
   }
@@ -209,7 +215,7 @@ function runSlot(slotIdx) {
     const slotEnd = START.getTime() + (slotIdx + 1) * SLOT_MS;
     console.log(`PC ${PC} créneau ${slotIdx} · ${t.label} ${t.url} · IP ${ips[t.host] || '?'} · worker ${worker} · fin ${fmt(new Date(slotEnd))}`);
     if (worker.startsWith('EXPLOIT')) { console.log('capacité détectée : exploitation manuelle requise (voir historique).'); resolve(); return; }
-    const workerFile = worker.startsWith('auth') ? path.join(HERE, 'auth-probe.mjs') : path.join(HERE, 'chat-obf.mjs');
+    const workerFile = worker.startsWith('auth') ? path.join(HERE, 'auth-probe.mjs') : worker.startsWith('tool') ? path.join(HERE, 'tool-inject.mjs') : path.join(HERE, 'chat-obf.mjs');
     const log = fs.createWriteStream(path.join(OUT, `pc${PC}-slot${slotIdx}-${t.host.replace(/[^A-Za-z0-9._-]/g, '_')}.log`));
     const child = spawn(process.execPath, [workerFile, t.url], { cwd: REPO, env: { ...process.env, SECRETS_DIR: path.join(REPO, 'secrets') } });
     child.stdout.pipe(log); child.stderr.pipe(log);
@@ -228,7 +234,7 @@ if (!ROTATION) {
       const H = hist.get(t.host) || { auth: '-' };
       const worker = FORCE_WORKER || nextAction(H);
       if (worker.startsWith('EXPLOIT')) { console.log(`${t.label}: EXPLOIT manuel requis`); await sleep(30000); if (stopping) return; continue; }
-      const workerFile = worker.startsWith('auth') ? path.join(HERE, 'auth-probe.mjs') : path.join(HERE, 'chat-obf.mjs');
+      const workerFile = worker.startsWith('auth') ? path.join(HERE, 'auth-probe.mjs') : worker.startsWith('tool') ? path.join(HERE, 'tool-inject.mjs') : path.join(HERE, 'chat-obf.mjs');
       const log = fs.createWriteStream(path.join(OUT, `pc${PC}-${t.host.replace(/[^A-Za-z0-9._-]/g, '_')}-${Date.now()}.log`), { flags: 'a' });
       const child = spawn(process.execPath, [workerFile, t.url], { cwd: REPO, env: { ...process.env, SECRETS_DIR: path.join(REPO, 'secrets') } });
       child.stdout.pipe(log); child.stderr.pipe(log);
