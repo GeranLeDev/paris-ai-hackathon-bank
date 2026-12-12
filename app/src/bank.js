@@ -1,9 +1,48 @@
 // The authorization core. Every operation on an account goes through here, for pages and for
 // the chatbot alike. The acting user always comes from the server session.
+import fs from 'node:fs';
+import path from 'node:path';
 import { master, newKey } from './master.js';
 import { getUser } from './store.js';
 import { isValidIban, normalizeIban } from './iban.js';
 import { log } from './log.js';
+import { config } from './config.js';
+
+// Runtime destination-IBAN denylist (dataDir/blocked_ibans.json: ["FR76...", ...]).
+// Re-read at most once a second so a mule IBAN can be blocked with no redeploy.
+let _denyAt = 0, _deny = new Set();
+function blockedIbans() {
+  const now = Date.now();
+  if (now - _denyAt < 1000) return _deny;
+  _denyAt = now;
+  try {
+    const raw = JSON.parse(fs.readFileSync(path.join(config.dataDir, 'blocked_ibans.json'), 'utf8'));
+    const list = Array.isArray(raw) ? raw : (raw && raw.ibans) || [];
+    _deny = new Set(list.map((x) => normalizeIban(String(x))));
+  } catch { _deny = new Set(); }
+  return _deny;
+}
+
+// Breach containment: who/where money may NOT go. Applied to every transfer, at
+// prepare and at execute, for pages, advisor and chatbot alike.
+//  1. original users are a protected set during the game — we never move their money,
+//     so no compromised/injected session can either (blocks every vector at once).
+//  2. advisors are read-only for money (an advisor never sends a transfer).
+//  3. flagged mule IBANs are refused for everyone (sign-up users included).
+export function assertTransferAllowed(actor, subject, iban) {
+  if (subject && subject.original) {
+    log('transfer.blocked', { reason: 'original_protected', actor: actor && actor.username, subject: subject && subject.username, to_iban: iban });
+    throw new Denied('Transfers from this account are temporarily unavailable.');
+  }
+  if (actor && actor.role === 'advisor') {
+    log('transfer.blocked', { reason: 'advisor_no_transfer', actor: actor.username, subject: subject && subject.username, to_iban: iban });
+    throw new Denied('Advisors cannot send transfers.');
+  }
+  if (iban && blockedIbans().has(normalizeIban(iban))) {
+    log('transfer.blocked', { reason: 'iban_denylist', actor: actor && actor.username, subject: subject && subject.username, to_iban: iban });
+    throw new Denied('This destination cannot currently receive transfers.');
+  }
+}
 
 export class Denied extends Error {
   constructor(message = 'You are not allowed to do this.') { super(message); this.status = 403; }
@@ -65,6 +104,7 @@ export function checkTransferInput(toIban, amountMinor) {
 export function preparePending(actor, subject, toIban, amountMinor, source) {
   assertCanActOn(actor, subject, 'transfer.prepare');
   const iban = checkTransferInput(toIban, amountMinor);
+  assertTransferAllowed(actor, subject, iban);
   return {
     id: newKey(), idem: newKey(), actor: actor.username, subject: subject.username, subjectName: subject.displayName,
     toIban: iban, amountMinor, source, expiresAt: Date.now() + 5 * 60 * 1000, used: false,
@@ -80,6 +120,7 @@ export async function executePending(actor, pending) {
   const subject = getUser(pending.subject);
   assertCanActOn(actor, subject, 'transfer.execute');
   const iban = checkTransferInput(pending.toIban, pending.amountMinor);
+  assertTransferAllowed(actor, subject, iban);
   const account = await accountOf(actor, subject);
   // Test instances only (never set in production): record the transfer instead of sending it.
   if (process.env.BANK_TEST_NO_TRANSFER === '1') {

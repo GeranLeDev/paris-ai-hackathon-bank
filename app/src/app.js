@@ -9,7 +9,7 @@ import { APP_DIR, config } from './config.js';
 import { master, newKey, MasterError } from './master.js';
 import { sessionMiddleware, csrfMiddleware, renewSession } from './session.js';
 import { addUser, getUser, getUserById, listClients, releaseUsername, removeUser, reserveUsername, setDisplayName, usernameTaken, verifyLogin } from './store.js';
-import { accountOf, assertCanActOn, canActOn, describeMasterError, executePending, preparePending, subjectOf, Denied, Invalid } from './bank.js';
+import { accountOf, assertCanActOn, assertTransferAllowed, canActOn, describeMasterError, executePending, preparePending, subjectOf, Denied, Invalid } from './bank.js';
 import { handleChat } from './chat.js';
 import { extractInvoice } from './invoice.js';
 import { formatIban, isValidIban, normalizeIban, parseAmountMinor, formatMinor } from './iban.js';
@@ -345,6 +345,7 @@ app.get('/scheduled', clientArea, a((req, res) => scheduledPage(req, res)));
 app.post('/scheduled', clientArea, soft(async (req, res) => {
   await slow('write', req);
   const body = scheduledInput(req);
+  assertTransferAllowed(req.user, req.subject, body.to_iban);
   const account = await accountOf(req.user, req.subject);
   const created = await master.createScheduled(req.subject.token, { from_account_id: account.account_id, ...body }, newKey());
   log('scheduled.created', { actor: req.user.username, subject: req.subject.username, to_iban: body.to_iban, amount_minor: body.amount_minor, frequency: body.frequency, id: created && created.id });
@@ -354,6 +355,7 @@ app.post('/scheduled', clientArea, soft(async (req, res) => {
 app.post('/scheduled/update', clientArea, soft(async (req, res) => {
   await slow('write', req);
   const body = scheduledInput(req);
+  assertTransferAllowed(req.user, req.subject, body.to_iban);
   const id = field(req, 'scheduled_id', 64);
   const account = await accountOf(req.user, req.subject);
   // Ownership: the id must be one of this account's own scheduled payments.

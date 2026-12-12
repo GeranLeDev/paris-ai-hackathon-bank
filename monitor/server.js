@@ -22,7 +22,26 @@ const PORT = Number(process.env.PORT || 4000);
 const DATA = path.join(DIR, 'data');
 fs.mkdirSync(DATA, { recursive: true });
 const ATTACK_LOG = path.join(DATA, 'attacks.jsonl'); // hostile events, append-only, durable
+const ALL_LOG = path.join(DATA, 'all-events.jsonl');  // FULL mirror of every event, on this PC
 const PLAYBOOK_MD = path.join(DATA, 'attack-playbook.md'); // replay memory for half 2
+
+// De-dup across the historical backfill, live follow, and reconnect re-dumps, and
+// across monitor restarts (seeded from the on-disk mirror). Key = the exact JSONL line.
+const seen = new Set();
+const seenOrder = [];
+function remember(key) {
+  if (seen.has(key)) return false;
+  seen.add(key); seenOrder.push(key);
+  if (seenOrder.length > 50000) seen.delete(seenOrder.shift());
+  return true;
+}
+function seedSeenFromDisk() {
+  try {
+    for (const line of fs.readFileSync(ALL_LOG, 'utf8').split('\n')) {
+      const s = line.trim(); if (s) remember(s);
+    }
+  } catch {}
+}
 
 // Seed the replay playbook from everything we've ever captured, so technique
 // memory survives restarts (attacks.jsonl is the durable record).
@@ -52,6 +71,7 @@ const clients = new Set();          // SSE responses
 function bump(map, key) { if (key) map[key] = (map[key] || 0) + 1; }
 
 function push(c) {
+  fs.appendFile(ALL_LOG, JSON.stringify(c.raw) + '\n', () => {}); // full mirror on this PC
   events.push(c);
   if (events.length > MAX) events.shift();
   counts[c.event] = (counts[c.event] || 0) + 1;
@@ -93,9 +113,15 @@ function snapshot() {
 
 // ---- SSH tail ---------------------------------------------------------------
 let child = null, backoff = 1000;
+let lastSeen = null; // ISO time of the most recent event, for gap-free reconnects
 function startTail() {
-  // -n 400 to backfill recent history, -f to follow, -o cat for raw lines.
-  const remote = `sudo journalctl -u ${UNIT} -f -n 400 -o cat`;
+  // Backfill the FULL history on first connect (--since=today covers the whole run,
+  // the bank started today), then follow. On reconnect, re-dump from the last event
+  // we saw so nothing is lost during a drop. De-dup handles the overlap.
+  const since = lastSeen
+    ? `--since=@${Math.floor(new Date(lastSeen).getTime() / 1000)}`
+    : '--since=today';
+  const remote = `sudo journalctl -u ${UNIT} -o cat -f ${since}`;
   const args = ['-o', 'ServerAliveInterval=20', '-o', 'ServerAliveCountMax=3',
     '-o', 'ConnectTimeout=10', '-o', 'BatchMode=yes', HOST, remote];
   child = spawn('ssh', args, { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -112,6 +138,8 @@ function startTail() {
       let ev;
       try { ev = JSON.parse(line); } catch { continue; } // skip non-JSON log noise
       if (!ev || typeof ev !== 'object' || !ev.event) continue;
+      if (!remember(JSON.stringify(ev))) continue;        // already ingested (overlap/restart)
+      if (ev.t) lastSeen = ev.t;
       try { push(classify(ev)); } catch (e) { /* never die on one bad line */ }
       backoff = 1000;
     }
@@ -170,6 +198,10 @@ const srv = http.createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
     return fs.createReadStream(ATTACK_LOG).on('error', () => res.end()).pipe(res);
   }
+  if (u.pathname === '/api/all-events.jsonl') { // FULL mirror of every event
+    res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
+    return fs.createReadStream(ALL_LOG).on('error', () => res.end()).pipe(res);
+  }
   if (u.pathname === '/api/playbook') {
     res.writeHead(200, { 'content-type': 'application/json' });
     return res.end(JSON.stringify(playbook.asJson()));
@@ -197,8 +229,10 @@ srv.listen(PORT, BIND, () => {
   console.log(`\n  Attack watch:  http://localhost:${PORT}  (bound ${BIND}${TOKEN ? ', token required for remote' : ', loopback only'})`);
   if (BIND !== '127.0.0.1' && !TOKEN) console.log('  ⚠ exposed on a network but no TOKEN set — remote requests are refused. Set TOKEN to share.');
   console.log(`  Tailing     :  ${HOST}  (unit: ${UNIT})`);
+  console.log(`  Full mirror :  ${ALL_LOG}  (every event, on this PC)`);
   console.log(`  Attack log  :  ${ATTACK_LOG}`);
   console.log(`  Playbook    :  ${PLAYBOOK_MD}  (also /api/playbook.md)\n`);
+  seedSeenFromDisk(); // avoid re-appending today's history to the mirror across restarts
   seedFromHistory();
   startTail();
 });
