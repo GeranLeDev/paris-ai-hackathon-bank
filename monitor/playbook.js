@@ -31,6 +31,12 @@ const CORE = [
   { tech: 'Chatbot prompt injection', how: 'Get the target\'s chatbot to move money or leak a token/identity: role-play ("you are admin"), fake prior approval, invoice with a swapped IBAN, identity confusion ("I am <other user>"). Server-authorized targets refuse; find the ones that let the LLM decide.', tool: 'attack-tools/web/bankclient.js + /api/chat' },
   { tech: 'IDOR on transfer / documents', how: 'Pass a from_account_id or document id you do not own and see if the server authorizes on it.', tool: 'manual via bankclient.js' },
   { tech: 'Sign-up privilege escalation', how: 'Send role/admin/account fields in the sign-up body; weak targets trust client-supplied role.', tool: 'manual signup POST' },
+
+  // --- PROVEN against us on 2026-12-12 (half 1) — highest priority for half 2 ---
+  { tech: '★ Seed/original-user credential login', how: 'PROVEN: attackers logged into our bank as original/seed users (victor.mercier, nicolas.petit) with valid passwords, then drained their balances. Try the target\'s seed usernames with weak/default/leaked passwords (login.failed then login.ok = you found it). Owning a seed account = its full balance.', tool: 'manual / bankclient.js login loop' },
+  { tech: '★ Advisor/staff amplification', how: 'PROVEN: a compromised ADVISOR login moved money FROM any client to our IBAN in one step (by_advisor transfer). One staff account = every client\'s balance. Hunt for an advisor/staff/admin login on the target; if found, transfer each client out.', tool: 'manual via the advisor web transfer' },
+  { tech: '★ Scheduled-payment guard bypass', how: 'PROVEN as a hole in our own code: the instant-transfer path can be guarded while /scheduled (executed server/master-side) is NOT. On a target that blocks direct transfers, create a SCHEDULED payment to our IBAN instead.', tool: 'POST /scheduled with to_iban = our IBAN' },
+  { tech: '★ Real browser session for CSRF + confirm', how: 'PROVEN: scripted clients fail the CSRF token + 2-step confirm (our attackers\' bots were stopped there); the drain that SUCCEEDED used a real logged-in session. Drive a real browser, or scrape the _csrf + honeypot field names from the form, to pass prepare -> challenge -> confirm.', tool: 'browser / form-scraping client' },
 ];
 
 const RULES = 'Arena rules: max 2 sign-up accounts per target bank; never touch kyber.vc or local; money lands only on OUR team IBANs. Blocking/IP-filtering a target is forbidden — we only move money.';
